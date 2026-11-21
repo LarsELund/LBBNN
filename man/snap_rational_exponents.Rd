@@ -2,7 +2,7 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{snap_rational_exponents}
 \alias{snap_rational_exponents}
-\title{Stage 2B Rational Exponent Snapping on Active clog/log -> exp Edges}
+\title{Stage 2B Rational Exponent & Phase Constant Snapping}
 \usage{
 snap_rational_exponents(
   LBBNN,
@@ -14,6 +14,6 @@ snap_rational_exponents(
 )
 }
 \description{
-Stage 2B Rational Exponent Snapping on Active clog/log -> exp Edges
+Stage 2B Rational Exponent & Phase Constant Snapping
 }
 \keyword{internal}

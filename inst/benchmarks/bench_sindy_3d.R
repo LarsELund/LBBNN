@@ -17,7 +17,7 @@ suppressPackageStartupMessages({
   library(ranger)
 })
 
-if (!exists("fit_sr_pareto_r", mode = "function")) {
+if (!exists("run_python_sr_pair", mode = "function")) {
   source("inst/benchmarks/bench_baselines.R")
 }
 
@@ -76,15 +76,17 @@ score_sindy3d_method <- function(seed, method, S_hat, pred_test, dat, n_terms, f
 
   # Clean noiseless R^2 across the 3 ODEs to verify functional exactness (not linear surrogate)
   r2_clean_vec <- vapply(1:3, function(r) {
-    c_val <- suppressWarnings(stats::cor(pred_test[, r], dat$y_clean_test[, r]))
-    if (!is.finite(c_val)) 0.0 else c_val^2
+    denom <- sum((dat$y_clean_test[, r] - mean(dat$y_clean_test[, r]))^2)
+    val <- if (denom <= 0) 0.0 else 1.0 - sum((dat$y_clean_test[, r] - pred_test[, r])^2) / denom
+    if (!is.finite(val)) -Inf else val
   }, numeric(1))
   exact_rec <- as.integer(isTRUE(is_symbolic) && struct_rec == 1L && all(r2_clean_vec > 0.9985))
 
   test_rmse <- sqrt(mean((pred_test - dat$y_test)^2))
   r2_obs_vec <- vapply(1:3, function(r) {
-    c_val <- suppressWarnings(stats::cor(pred_test[, r], dat$y_test[, r]))
-    if (!is.finite(c_val)) 1e-6 else max(1e-6, min(1 - 1e-6, c_val^2))
+    denom <- sum((dat$y_test[, r] - mean(dat$y_test[, r]))^2)
+    val <- if (denom <= 0) 0.0 else 1.0 - sum((dat$y_test[, r] - pred_test[, r])^2) / denom
+    if (!is.finite(val)) 0.0 else val
   }, numeric(1))
 
   data.frame(
@@ -113,8 +115,10 @@ run_single_sindy3d_seed <- function(seed = 1L,
                                     sigma = 0.05,
                                     epochs = 350L,
                                     debias_epochs = 250L,
+                                    n_restarts = 3L,
                                     fbms_cores = getOption("lbbnn.fbms_cores", 1L),
                                     fbms_runs = getOption("lbbnn.fbms_runs", 24L),
+                                    run_fbms = TRUE,
                                     device = get_compute_device(),
                                     verbose = FALSE) {
   dat <- generate_sindy3d_data(n = n, n_test = n_test, p = p, sigma = sigma, seed = seed)
@@ -125,8 +129,6 @@ run_single_sindy3d_seed <- function(seed = 1L,
   rows <- list()
 
   # --- 1. Joint Multivariate Symbolic-LBBNN (q = 3 shared hidden + Input-Skip readout) ---
-  set.seed(seed)
-  torch::torch_manual_seed(seed)
   x_tr_t <- torch::torch_tensor(X_tr, dtype = torch::torch_float32(), device = device)
   y_tr_t <- torch::torch_tensor(Y_tr, dtype = torch::torch_float32(), device = device)
   x_te_t <- torch::torch_tensor(X_te, dtype = torch::torch_float32(), device = device)
@@ -143,22 +145,32 @@ run_single_sindy3d_seed <- function(seed = 1L,
     base_prior = 0.20, depth_decay = 0.4, complexity_weight = 0.35, input_skip = TRUE
   )
   inc_init <- matrix(rep(c(-0.5, 1.5), 3), nrow = 2, ncol = 3)
-  sym_mod <- lbbnn_symbolic_net(
-    problem_type = "regression", sizes = sizes, prior = priors, std = c(1, 1, 1),
-    inclusion_inits = inc_init, device = device, activations = acts
-  )
-  train_symbolic_lbbnn(
-    epochs = epochs, LBBNN = sym_mod, lr = 0.025, train_dl = train_dl, device = device,
+  sym_factory <- function() {
+    lbbnn_symbolic_net(
+      problem_type = "regression", sizes = sizes, prior = priors, std = c(1, 1, 1),
+      inclusion_inits = inc_init, device = device, activations = acts
+    )
+  }
+  ms <- fit_symbolic_lbbnn_multistart(
+    model_factory = sym_factory,
+    epochs = epochs, lr = 0.025, train_dl = train_dl, device = device,
+    n_restarts = n_restarts, seed = seed,
+    tau_start = 0.40, tau_end = 0.04,
     debias_epochs = debias_epochs, debias_lr = 0.01,
-    snap_rationals = TRUE, prune_bic = TRUE, prune_readout = TRUE, verbose = verbose
+    snap_rationals = TRUE, prune_bic = TRUE, prune_readout = TRUE,
+    var_mode = "jeffreys_profile", post_mode = "laplace_nig_subspace",
+    verbose = verbose
   )
+  sym_mod <- ms$model
   sym_ext <- extract_symbolic_mpm(sym_mod, var_names = var_names, digits = 3, simplify = TRUE)
   torch::with_no_grad({
     pred_sym <- as.matrix(sym_mod(x_te_t, MPM = TRUE)$cpu())
   })
   S_sym <- lapply(1:3, function(r) extract_vars_from_formula(sym_ext$formula_str[r], p = p))
-  # Active terms across all 3 readout equations (edges on active paths)
-  n_terms_sym <- nrow(sym_ext$active_paths_df)
+  # Simplified non-intercept additive readout terms summed across the 3 ODEs
+  n_terms_sym <- sum(vapply(sym_ext$basis_terms, function(bt) {
+    length(setdiff(names(bt), "(Intercept)"))
+  }, integer(1)))
   rows[[length(rows) + 1L]] <- score_sindy3d_method(
     seed = seed, method = "Symbolic-LBBNN", S_hat = S_sym,
     pred_test = pred_sym, dat = dat, n_terms = n_terms_sym,
@@ -174,7 +186,7 @@ run_single_sindy3d_seed <- function(seed = 1L,
     flow = FALSE, device = device, activations = NULL
   )
   suppressMessages(
-    train_lbbnn(epochs = min(epochs, 80L), LBBNN = relu_mod, lr = 0.01, train_dl = train_dl, device = device)
+    train_lbbnn(epochs = min(epochs, 250L), LBBNN = relu_mod, lr = 0.01, train_dl = train_dl, device = device)
   )
   relu_mod$compute_paths_input_skip()
   torch::with_no_grad({
@@ -198,41 +210,43 @@ run_single_sindy3d_seed <- function(seed = 1L,
   )
 
   # --- 3. FBMS-BGNLM (parallel GMJMCMC per ODE under top-performing ZS-null prior) ---
-  register_fbms_custom_transforms()
-  tr_sindy <- c("sin_rad", "cos_rad", "p2", "p3")
-  probs_sindy <- FBMS::gen.probs.gmjmcmc(tr_sindy)
-  probs_sindy$gen <- c(0.40, 0.45, 0.05, 0.10)
-  params_sindy <- FBMS::gen.params.gmjmcmc(p)
-  params_sindy$feat$pop.max <- 25L
+  if (isTRUE(run_fbms)) {
+    register_fbms_custom_transforms()
+    tr_sindy <- c("sin_rad", "cos_rad", "p2", "p3")
+    probs_sindy <- FBMS::gen.probs.gmjmcmc(tr_sindy)
+    probs_sindy$gen <- c(0.40, 0.45, 0.05, 0.10)
+    params_sindy <- FBMS::gen.params.gmjmcmc(p)
+    params_sindy$feat$pop.max <- 25L
 
-  pred_fbms <- matrix(0.0, nrow = nrow(X_te), ncol = 3L)
-  S_fbms <- vector("list", 3L)
-  f_fbms <- character(3L)
-  n_terms_fbms <- 0L
-  fbms_ok <- TRUE
-  for (r in 1:3) {
-    df_r <- data.frame(y = Y_tr[, r], X_tr)
-    res_r <- run_fbms_jcs_parallel(
-      df_tr = df_r, X_tr = X_tr, X_te = X_te, y_tr = Y_tr[, r], y_te = Y_te[, r],
-      var_names = var_names, transforms = tr_sindy, beta_prior_type = "ZS-null",
-      beta_prior = list(type = "ZS-null"),
-      probs = probs_sindy, params = params_sindy,
-      seed = seed * 10L + r, cores = fbms_cores, runs = fbms_runs, P = 15L, N = 120L
-    )
-    if (is.null(res_r)) {
-      fbms_ok <- FALSE; break
+    pred_fbms <- matrix(0.0, nrow = nrow(X_te), ncol = 3L)
+    S_fbms <- vector("list", 3L)
+    f_fbms <- character(3L)
+    n_terms_fbms <- 0L
+    fbms_ok <- TRUE
+    for (r in 1:3) {
+      df_r <- data.frame(y = Y_tr[, r], X_tr)
+      res_r <- run_fbms_jcs_parallel(
+        df_tr = df_r, X_tr = X_tr, X_te = X_te, y_tr = Y_tr[, r], y_te = Y_te[, r],
+        var_names = var_names, transforms = tr_sindy, beta_prior_type = "ZS-null",
+        beta_prior = list(type = "ZS-null"),
+        probs = probs_sindy, params = params_sindy,
+        seed = seed * 10L + r, cores = fbms_cores, runs = fbms_runs, P = 15L, N = 120L
+      )
+      if (is.null(res_r)) {
+        fbms_ok <- FALSE; break
+      }
+      pred_fbms[, r] <- res_r$pred
+      S_fbms[[r]] <- if (!is.null(res_r$v_used)) sort(unique(as.integer(res_r$v_used))) else integer(0)
+      f_fbms[r] <- res_r$formula
+      n_terms_fbms <- n_terms_fbms + length(res_r$f_strs)
     }
-    pred_fbms[, r] <- res_r$pred
-    S_fbms[[r]] <- if (!is.null(res_r$v_used)) sort(unique(as.integer(res_r$v_used))) else integer(0)
-    f_fbms[r] <- res_r$formula
-    n_terms_fbms <- n_terms_fbms + length(res_r$f_strs)
-  }
-  if (fbms_ok) {
-    rows[[length(rows) + 1L]] <- score_sindy3d_method(
-      seed = seed, method = "FBMS-BGNLM", S_hat = S_fbms,
-      pred_test = pred_fbms, dat = dat, n_terms = n_terms_fbms,
-      formula_str = f_fbms, is_symbolic = TRUE
-    )
+    if (fbms_ok) {
+      rows[[length(rows) + 1L]] <- score_sindy3d_method(
+        seed = seed, method = "FBMS-BGNLM", S_hat = S_fbms,
+        pred_test = pred_fbms, dat = dat, n_terms = n_terms_fbms,
+        formula_str = f_fbms, is_symbolic = TRUE
+      )
+    }
   }
 
   # --- 4 & 5. SR-PySR and SR-Operon (Pareto / MDL symbolic regression per ODE) ---
@@ -242,12 +256,11 @@ run_single_sindy3d_seed <- function(seed = 1L,
   f_pysr <- character(3L); f_oper <- character(3L)
   nt_pysr <- 0L; nt_oper <- 0L
   for (r in 1:3) {
-    sr_r <- run_python_sr_pair(X_tr, Y_tr[, r], X_te, Y_te[, r], var_names, "sindy_3d", seed = seed * 10L + r)
-    # Re-evaluate Pareto selected formula or recover prediction directly from fit_sr_pareto_r?
-    # Note: fit_sr_pareto_r computes pred_te internally; let's evaluate formula string cleanly on X_te:
+    sr_r <- run_python_sr_pair(X_tr, Y_tr[, r], X_te, Y_te[, r], var_names, "sindy_3d", seed = seed, eq = r)
     eval_sr_f <- function(f_s, X_m) {
       env_s <- list2env(as.list(as.data.frame(X_m)), parent = .GlobalEnv)
-      out <- tryCatch(as.numeric(eval(parse(text = f_s), envir = env_s)), error = function(e) rep(0.0, nrow(X_m)))
+      out <- tryCatch(as.numeric(eval(parse(text = gsub("\\^", "^", f_s)), envir = env_s)),
+                      error = function(e) rep(0.0, nrow(X_m)))
       if (length(out) == 1L) out <- rep(out, nrow(X_m))
       out[!is.finite(out)] <- 0.0
       out
@@ -258,8 +271,8 @@ run_single_sindy3d_seed <- function(seed = 1L,
     S_pysr[[r]] <- sr_r$vars_idx[[i_py]]; S_oper[[r]] <- sr_r$vars_idx[[i_op]]
     nt_pysr <- nt_pysr + as.integer(sr_r$complexity[i_py])
     nt_oper <- nt_oper + as.integer(sr_r$complexity[i_op])
-    pred_pysr[, r] <- eval_sr_f(f_pysr[r], X_te)
-    pred_oper[, r] <- eval_sr_f(f_oper[r], X_te)
+    pred_pysr[, r] <- if ("pred_test" %in% names(sr_r)) as.numeric(sr_r$pred_test[[i_py]]) else eval_sr_f(f_pysr[r], X_te)
+    pred_oper[, r] <- if ("pred_test" %in% names(sr_r)) as.numeric(sr_r$pred_test[[i_op]]) else eval_sr_f(f_oper[r], X_te)
   }
   rows[[length(rows) + 1L]] <- score_sindy3d_method(
     seed = seed, method = "SR-PySR", S_hat = S_pysr, pred_test = pred_pysr,

@@ -202,11 +202,12 @@ parallel::clusterExport(cl, c("nl_data_list", "sindy_data_list"), envir = enviro
 
 pysr_nl_list <- parallel::parLapplyLB(cl, 1:100, function(s) {
   d <- nl_data_list[[s]]
-  r <- fit_sr_pysr_r(d$x_train, d$y_train, d$x_test, d$y_test, d$var_names, "nonlinear", seed = s)
+  sr_df <- run_python_sr_pair(d$x_train, d$y_train, d$x_test, d$y_test, d$var_names, "nonlinear", seed = s)
+  r <- sr_df[sr_df$method == "SR_PySR", ][1, ]
   vy <- mean((d$y_test - mean(d$y_test))^2)
-  r2 <- min(1.0 - 1e-6, max(1e-6, 1.0 - (r$test_rmse^2) / vy))
-  tpr <- mean((1:5) %in% r$vars_idx)
-  fpr <- mean((6:10) %in% r$vars_idx)
+  r2 <- 1.0 - (r$test_rmse^2) / vy
+  tpr <- mean((1:5) %in% r$vars_idx[[1]])
+  fpr <- mean((6:10) %in% r$vars_idx[[1]])
   data.frame(
     seed = s, benchmark = "nonlinear", method = "SR-PySR",
     var_tpr = tpr, var_fpr = fpr,
@@ -224,9 +225,10 @@ pysr_s3_list <- parallel::parLapplyLB(cl, 1:100, function(s) {
   f_vec <- character(3L)
   nt <- 0L
   for (r in 1:3) {
-    fit_r <- fit_sr_pysr_r(d$x_train, d$y_train[, r], d$x_test, d$y_test[, r], d$var_names, "sindy_3d", seed = s * 10L + r)
-    pred_te[, r] <- fit_r$pred_test
-    S_hat[[r]] <- fit_r$vars_idx
+    sr_df <- run_python_sr_pair(d$x_train, d$y_train[, r], d$x_test, d$y_test[, r], d$var_names, "sindy_3d", seed = s, eq = r)
+    fit_r <- sr_df[sr_df$method == "SR_PySR", ][1, ]
+    pred_te[, r] <- fit_r$pred_test[[1]]
+    S_hat[[r]] <- fit_r$vars_idx[[1]]
     f_vec[r] <- fit_r$formula
     nt <- nt + as.integer(fit_r$complexity)
   }

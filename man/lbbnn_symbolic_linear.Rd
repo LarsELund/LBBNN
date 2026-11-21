@@ -13,8 +13,8 @@ lbbnn_symbolic_linear(
   density_init = c(-2, 2),
   input_skip_dim = NULL,
   is_first_layer = TRUE,
-  sigma_logic = 0.25,
-  tau_logic = 10,
+  sigma_logic = 0.28,
+  tau_logic = 5,
   logic_mode = "product_tnorm",
   use_concrete = TRUE,
   flow = FALSE,
@@ -51,10 +51,10 @@ variables \eqn{p} appended at the end of the layer input when
 
 \item{sigma_logic}{Numeric scalar \eqn{\sigma_L}, standard deviation for the
 bimodal literal mixture prior \eqn{\frac{1}{2}\mathcal{N}(+1, \sigma_L^2) +
-  \frac{1}{2}\mathcal{N}(-1, \sigma_L^2)} on logic neurons. Default \code{0.25}.}
+  \frac{1}{2}\mathcal{N}(-1, \sigma_L^2)} on logic neurons. Default \code{0.28}.}
 
-\item{tau_logic}{Numeric scalar \eqn{\tau_L}, temperature for smooth logic
-literal sigmoids. Default \code{10.0}.}
+\item{tau_logic}{Numeric scalar \eqn{\kappa}, sharpness for smooth logic
+literal polarity tanh. Default \code{5.0}.}
 
 \item{logic_mode}{Character, \code{"product_tnorm"} (default) or
 \code{"lukasiewicz"}.}

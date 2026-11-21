@@ -47,19 +47,15 @@ get_prop_trials <- function(bench, metric, method_vec) {
     if (metric == "clause_tpr") return(rep(3L, length(method_vec)))
     if (metric == "clause_fpr") return(rep(29L, length(method_vec)))
     if (metric == "var_tpr") return(rep(7L, length(method_vec)))
-    if (metric == "var_fpr") {
-      return(ifelse(method_vec == "ReLU-LBBNN", 50L, 13L))
-    }
+    if (metric == "var_fpr") return(rep(13L, length(method_vec)))
   } else if (bench == "kepler") {
     if (metric == "var_tpr") return(rep(2L, length(method_vec)))
-    if (metric == "var_fpr") return(ifelse(method_vec == "ReLU-LBBNN", 20L, 8L))
+    if (metric == "var_fpr") return(rep(8L, length(method_vec)))
   } else if (bench == "kepler_real") {
     if (metric == "var_tpr") return(rep(2L, length(method_vec)))
-    if (metric == "var_fpr") return(ifelse(method_vec == "ReLU-LBBNN", 20L, 6L))
+    if (metric == "var_fpr") return(rep(6L, length(method_vec)))
   } else if (bench == "nonlinear") {
-    if (metric %in% c("var_tpr", "var_fpr")) {
-      return(ifelse(method_vec == "ReLU-LBBNN", 10L, 5L))
-    }
+    if (metric %in% c("var_tpr", "var_fpr")) return(rep(5L, length(method_vec)))
   } else if (bench == "sindy_3d") {
     if (metric == "var_tpr") return(rep(7L, length(method_vec)))
     if (metric == "var_fpr") return(rep(11L, length(method_vec)))
@@ -67,14 +63,13 @@ get_prop_trials <- function(bench, metric, method_vec) {
   rep(100L, length(method_vec))
 }
 
-# Compute/augment exact out-of-sample R^2 in (0, 1) using matched test-set variances
+# Compute/augment true un-clamped out-of-sample R^2 = 1 - SSE / SST for descriptive summaries
 if (!exists("generate_logic_data", mode = "function")) source("inst/benchmarks/bench_logic.R")
 if (!exists("generate_kepler_data", mode = "function")) source("inst/benchmarks/bench_kepler.R")
 if (!exists("generate_friedman1_data", mode = "function")) source("inst/benchmarks/bench_nonlinear.R")
 
 add_test_r2_column <- function(df_bench, bench) {
   if (bench == "sindy_3d" && "test_r2" %in% names(df_bench) && all(is.finite(df_bench$test_r2))) {
-    df_bench$test_r2 <- pmin(pmax(df_bench$test_r2, 1e-6), 1.0 - 1e-6)
     return(df_bench)
   }
   seeds_u <- sort(unique(df_bench$seed))
@@ -90,9 +85,7 @@ add_test_r2_column <- function(df_bench, bench) {
     var_y_map[as.character(s)] <- mean((yt - mean(yt))^2)
   }
   vy <- var_y_map[as.character(df_bench$seed)]
-  r2_raw <- pmin(pmax(1.0 - (df_bench$test_rmse^2) / vy, 0.0), 1.0)
-  # Clamp only exact [0, 1] boundary hits at eps = 1e-6 (no Smithson-Verkuilen interior squeeze)
-  df_bench$test_r2 <- pmin(pmax(r2_raw, 1e-6), 1.0 - 1e-6)
+  df_bench$test_r2 <- 1.0 - (df_bench$test_rmse^2) / vy
   df_bench
 }
 
@@ -369,7 +362,7 @@ fit_single_metric_glmm <- function(df_bench, bench, m_col, ref_method = "Symboli
     }
   }
 
-  # 5. Out-of-sample R^2 in (0, 1) -> Beta GLMM with logit link (boundary-only clamp at 1e-6)
+  # 5. Out-of-sample R^2 -> Beta GLMM with logit link (boundary-only clamping at 1e-6)
   if (m_col == "test_r2") {
     sub_df$r2_val <- pmin(pmax(sub_df$test_r2, 1e-6), 1.0 - 1e-6)
 
@@ -594,7 +587,7 @@ build_joint_df <- function(bench_sub, allowed_methods = NULL) {
   df_j$method    <- stats::relevel(factor(df_j$method), ref = "Symbolic-LBBNN")
   df_j$ds_method <- interaction(df_j$dataset, df_j$method, drop = TRUE)
   df_j$ds_seed   <- interaction(df_j$dataset, df_j$seed, drop = TRUE)
-  df_j$r2_clean  <- pmin(pmax(df_j$test_r2, 1e-6), 1.0 - 1e-6)
+  df_j$r2_clean <- pmin(pmax(df_j$test_r2, 1e-6), 1.0 - 1e-6)
   df_j
 }
 
@@ -776,7 +769,7 @@ write_appendix_d_tex <- function(glmm_list, out_tex = "paper/appendix_d_glmm_tab
     "\\section{Complete Generalized Linear Mixed-Effects Regression Tables}",
     "\\label{app:glmm_full}",
     "",
-    "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for \\texttt{Symbolic-LBBNN} as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all five benchmarks in Tables~\\ref{tab:glmm_app_logic}--\\ref{tab:glmm_app_sindy}. Out-of-sample $R^2$ is modeled via Beta GLMM with logit link (and method-specific dispersion where supported), clamping only exact $[0,1]$ boundary hits at $\\varepsilon = 10^{-6}$ rather than applying interior Smithson--Verkuilen compression.",
+    "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for \\texttt{Symbolic-LBBNN} as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all five benchmarks in Tables~\\ref{tab:glmm_app_logic}--\\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \\mathrm{SSE}/\\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\\min(\\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion.",
     ""
   )
 
@@ -785,11 +778,12 @@ write_appendix_d_tex <- function(glmm_list, out_tex = "paper/appendix_d_glmm_tab
     info <- bench_titles[[b]]
     need_compact <- (nrow(df_g) > 55L)
     very_tall <- (nrow(df_g) > 64L)
-    resize_w <- if (very_tall) "0.88\\textwidth" else if (need_compact) "0.93\\textwidth" else "\\textwidth"
-    arr_str  <- if (very_tall) "0.80" else if (need_compact) "0.85" else "1.0"
+    resize_w <- if (very_tall) "0.84\\textwidth" else if (need_compact) "0.89\\textwidth" else "\\textwidth"
+    arr_str  <- if (very_tall) "0.78" else if (need_compact) "0.82" else "1.0"
+    tbl_float <- if (need_compact) "\\begin{table}[p]" else "\\begin{table}[htbp]"
     lines <- c(
       lines,
-      "\\begin{table}[htbp]",
+      tbl_float,
       "\\centering",
       sprintf("\\caption{Full GLMM regression contrasts on %s.}", info[2]),
       sprintf("\\label{%s}", info[3]),

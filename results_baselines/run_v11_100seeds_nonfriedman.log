@@ -1,0 +1,25 @@
+Warning messages:
+1: package ‘earth’ was built under R version 4.4.3 
+2: package ‘plotmo’ was built under R version 4.4.3 
+3: package ‘plotrix’ was built under R version 4.4.3 
+4: package ‘ranger’ was built under R version 4.4.3 
+5: package ‘survival’ was built under R version 4.4.3 
+Loaded native SR cache with 600 keys.
+[1/5] Running genuine Symbolic-LBBNN on Logic (M=100, 8 workers)...
+[2/5] Running genuine Symbolic+ReLU LBBNN on Kepler Synthetic (M=100, 8 workers)...
+[3/5] Running genuine Symbolic+ReLU LBBNN on Exoplanets (M=100, 8 workers)...
+[5/5] Running genuine 3D SINDy suite (M=100, 8 workers)...
+Assembling complete genuine raw_*_baselines.csv tables for: logic, kepler, kepler_real...
+Computing Kepler c_G 95% credible interval coverage on fresh M=100 checkpoints...
+=== SYNTHETIC KEPLER (M=100, true c_G = 1.0000) ===
+n_recovered = 100/100 | c_G mean (SD) = 1.000261 (0.002197) | mean SE = 0.000173 | 95% NIG CI coverage = 86.0%
+Implied G (SI) = 6.67963e-11 +/- 4.47e-13 m^3 kg^-1 s^-2
+Joint Laplace CI cov = 94.0% | HC1 CI cov = 87.0%
+
+=== NASA EXOPLANET ARCHIVE (M=100 splits, n_train=704) ===
+n_recovered = 55/100 | Full-archive empirical c_G = 0.999647
+c_G mean (SD) = 1.000252 (0.001722) | mean SE(NIG) = 0.000157 | mean SE(Joint) = 0.000868 | mean SE(HC1) = 0.000485
+Implied G (SI) = 6.67941e-11 +/- 3.45e-13 m^3 kg^-1 s^-2
+Coverage of 1.0000: NIG=7.0% | Joint Laplace=44.0% | HC1=35.0% | Log-scale=53.0%
+Coverage of full-archive c_G (0.9996): NIG=1.0% | Joint=46.0% | HC1=21.0%
+Full genuine M=100 pipeline completed successfully!

@@ -2,7 +2,7 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{train_symbolic_lbbnn}
 \alias{train_symbolic_lbbnn}
-\title{Train a Neuro-Symbolic LBBNN with 3-Stage Warm-Up, Debiasing & Rational Snapping}
+\title{Train a Neuro-Symbolic LBBNN with Variational Search & Bayesian Laplace Post-Training}
 \usage{
 train_symbolic_lbbnn(
   epochs,
@@ -23,6 +23,12 @@ train_symbolic_lbbnn(
   snap_tol = 0.08,
   delta_bic_cutoff = 2,
   prune_bic = TRUE,
+  prune_readout = FALSE,
+  prior_sd_post = 10,
+  var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
+  oracle_sigma = NULL,
+  rho_sigma = 0.1,
+  post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune"),
   verbose = FALSE
 )
 }
@@ -36,7 +42,7 @@ train_symbolic_lbbnn(
 \item{train_dl}{A \code{torch::dataloader} for training data.}
 
 \item{val_dl}{Optional \code{torch::dataloader} for validation BIC evaluation
-in Stage 2B (defaults to \code{train_dl} if \code{NULL}).}
+in Stage 2 (defaults to \code{train_dl} if \code{NULL}).}
 
 \item{device}{Character, compute device (\code{"cpu"}, \code{"cuda"}, \code{"mps"}).}
 
@@ -51,14 +57,14 @@ warm-up (default \code{0.3}).}
 
 \item{max_grad_norm}{Maximum gradient norm for clipping (default \code{1.0}).}
 
-\item{debias_epochs}{Integer, number of Stage 2 debiasing epochs (default \code{200}).}
+\item{debias_epochs}{Integer, number of Stage 2 MAP post-training epochs (default \code{200}).}
 
-\item{debias_lr}{Numeric learning rate for Stage 2 debiasing (default \code{0.005}).}
+\item{debias_lr}{Numeric learning rate for Stage 2 Adam optimizer (default \code{0.005}).}
 
 \item{debias_optimizer}{Character, \code{"adam"} (default) or \code{"lbfgs"}.}
 
-\item{snap_rationals}{Logical, whether to perform Stage 2B rational exponent
-snapping (default \code{TRUE}).}
+\item{snap_rationals}{Logical, whether to perform Laplace Bayes factor rational
+snapping on exponents, phases, and biases (default \code{TRUE}).}
 
 \item{snap_tol}{Numeric tolerance \eqn{|w - q| < \text{snap\_tol}} for
 rational snapping (default \code{0.08}).}
@@ -66,33 +72,55 @@ rational snapping (default \code{0.08}).}
 \item{delta_bic_cutoff}{Numeric maximum \eqn{\Delta \text{BIC}} to accept a
 snapped rational exponent (default \code{2.0}).}
 
-\item{prune_bic}{Logical, whether to prune redundant/weak active edges using
-BIC during Stage 2 (default \code{TRUE}).}
+\item{prune_bic}{Logical, whether to prune redundant/weak active edges strictly
+within \eqn{\mathcal{M}_{\text{MPM}}} using BIC during Stage 2 (default \code{TRUE}).}
+
+\item{prune_readout}{Logical, whether to additionally run backward NIG/Laplace
+marginal-likelihood pruning on the readout layer (default \code{FALSE}).}
+
+\item{prior_sd_post}{Numeric prior standard deviation \eqn{\sigma_{\text{post}}}
+for weakly informative Bayesian Laplace readout post-training (default \code{10.0}).}
+
+\item{var_mode}{Character Stage-1 noise variance mode for regression:
+\code{"jeffreys_profile"} (default; exact analytic Jeffreys-marginalized
+profile Gaussian NLL), \code{"fixed"}, \code{"oracle"}, or \code{"jeffreys_ema"}.}
+
+\item{oracle_sigma}{Optional numeric vector/scalar noise SD for
+\code{var_mode = "oracle"}.}
+
+\item{rho_sigma}{Numeric EMA decay rate for \code{var_mode = "jeffreys_ema"}
+(default \code{0.10}).}
+
+\item{post_mode}{Character Stage-2 post-training mode conditional on the
+Stage-1 MPM subspace \eqn{\mathcal{M}_{\text{MPM}}}:
+\code{"laplace_nig_subspace"} (symbolic duplicate-path consolidation +
+exact conjugate NIG / Laplace marginal-likelihood selection strictly on
+\eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"}, or
+\code{"variational_readout_prune"}.}
 
 \item{verbose}{Logical, whether to print progress messages (default \code{FALSE}).}
 }
 \value{
 Invisibly returns a list with Stage 1 & Stage 2 loss histories,
-active path densities, and rational snapping summary.
+active path densities, ELBO, rational snapping summary, and readout posteriors.
 }
 \description{
-Implements the 3-stage optimization protocol for Neuro-Symbolic Input-Skip
+Implements the two-phase optimization protocol for Neuro-Symbolic Input-Skip
 LBBNNs:
 \enumerate{
 \item \strong{Stage 1 (Variational Structure Search):} Trains via Adam with
-linear KL warm-up \eqn{\beta_{\text{KL}}(t) = \min(1, t / \lfloor 0.3 E \rfloor)},
+analytic Jeffreys-marginalized profile Gaussian likelihood (or Bernoulli/categorical
+NLL for classification), linear KL warm-up
+\eqn{\beta_{\text{KL}}(t) = \min(1, t / \lfloor \text{kl\_warmup\_frac} \cdot E \rfloor)},
 exponential Concrete temperature annealing from \code{tau_start} to
 \code{tau_end}, \code{exp} domain clamping regularization, and gradient
 norm clipping.
-\item \strong{Stage 2A (MPM Mask Freezing & Weight Debiasing):} Extracts
-active-path binary masks \eqn{\hat{\gamma}_{i,j}^{(l)}}, freezes topology
-and sets weight noise to zero, polarizes active logic literals to
-\eqn{\{\pm 1\}}, and optimizes surviving active weights on pure NLL/MSE
-loss for \code{debias_epochs}.
-\item \strong{Stage 2B (Rational Exponent Snapping):} Tests candidate
-rational values \eqn{q \in \{-3, -2, -3/2, -1, -2/3, -1/2, -1/3, 1/3,
-    1/2, 2/3, 1, 3/2, 2, 3\}} on active \code{clog}/\code{log} \eqn{\to}
-\code{exp} edges within tolerance \code{snap_tol}, accepting snaps when
-validation BIC improves or stays within \code{delta_bic_cutoff}.
+\item \strong{Stage 2 (MPM Extraction & Bayesian Laplace Post-Training):}
+Extracts strictly nested active-path binary masks
+\eqn{\hat{\gamma}_{i,j}^{\text{path}(l)}} from Stage 1 (\eqn{\mathcal{M} \subseteq \mathcal{M}_{\text{MPM}}}),
+polarizes active logic literals to \eqn{\{\pm 1\}}, optimizes surviving
+active continuous weights under diffuse \eqn{\mathcal{N}(0, \sigma_{\text{post}}^2)}
+slab, applies rational Farey Bayes factor exponent/phase snapping, and computes
+conjugate NIG / Laplace readout posteriors strictly within \eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}.
 }
 }

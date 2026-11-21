@@ -31,11 +31,15 @@ COL_FILL   <- "#D9D9D9"
 COL_PALE   <- "#E8E8E8"
 COL_WHITE  <- "#FFFFFF"
 
-# Load raw & summary datasets
-df_logic <- read.csv("results_overnight/logic/summary_logic.csv", stringsAsFactors = FALSE)
-df_kep   <- read.csv("results_overnight/kepler/summary_kepler.csv", stringsAsFactors = FALSE)
-df_real  <- read.csv("results_overnight/kepler_real/summary_kepler_real.csv", stringsAsFactors = FALSE)
-df_nl    <- read.csv("results_overnight/nonlinear/summary_nonlinear.csv", stringsAsFactors = FALSE)
+# Load raw & summary datasets from genuine V8 outputs (with overnight fallback)
+load_first_csv <- function(...) {
+  for (p in list(...)) if (file.exists(p)) return(read.csv(p, stringsAsFactors = FALSE))
+  stop("Missing figure source CSV among: ", paste(..., collapse = ", "))
+}
+df_logic <- load_first_csv("results_baselines/logic/summary_logic_genuine.csv", "results_overnight/logic/summary_logic.csv")
+df_kep   <- load_first_csv("results_baselines/kepler/summary_kepler_genuine.csv", "results_overnight/kepler/summary_kepler.csv")
+df_real  <- load_first_csv("results_baselines/kepler_real/summary_kepler_real_genuine.csv", "results_overnight/kepler_real/summary_kepler_real.csv")
+df_nl    <- load_first_csv("results_baselines/nonlinear/raw_friedman_2layer_pruned.csv", "results_baselines/nonlinear/raw_friedman_3layer.csv", "results_overnight/nonlinear/summary_nonlinear.csv")
 load("data/exoplanet.rda")
 
 # Load c_G coverage summary if available
@@ -410,41 +414,64 @@ save_dual("fig2_logic_regression", width = 11.4, height = 4.9, plot_fn = functio
   # Panel B: Test RMSE Distribution vs Oracle Noise Floor (pure B&W w/ hatching)
   d_exact   <- df_logic$test_rmse[df_logic$exact_match == 1]
   d_partial <- df_logic$test_rmse[df_logic$exact_match == 0]
-  ci_e <- mean(d_exact) + c(-1, 1) * qt(0.975, length(d_exact) - 1) * sd(d_exact) / sqrt(length(d_exact))
-  ci_p <- mean(d_partial) + c(-1, 1) * qt(0.975, length(d_partial) - 1) * sd(d_partial) / sqrt(length(d_partial))
+  calc_ci_s <- function(v) {
+    if (length(v) == 0L) return(c(NA_real_, NA_real_))
+    if (length(v) == 1L) return(c(v[1], v[1]))
+    mean(v) + c(-1, 1) * qt(0.975, length(v) - 1L) * sd(v) / sqrt(length(v))
+  }
+  ci_e <- calc_ci_s(d_exact)
+  ci_p <- calc_ci_s(d_partial)
+  pct_exact   <- 100.0 * length(d_exact) / max(1L, nrow(df_logic))
+  pct_partial <- 100.0 - pct_exact
 
-  brks <- seq(0.45, 0.72, by = 0.015)
-  plot(NA, xlim = c(0.43, 0.72), ylim = c(0, 36),
+  x_lo <- min(0.45, floor(min(df_logic$test_rmse, na.rm = TRUE) * 20) / 20)
+  x_hi <- max(0.72, ceiling(max(df_logic$test_rmse, na.rm = TRUE) * 20) / 20 + 0.02)
+  brks <- seq(x_lo, x_hi, length.out = 20L)
+  h_max_e <- if (length(d_exact) > 0L) max(hist(d_exact, breaks = brks, plot = FALSE)$counts) else 0
+  h_max_p <- if (length(d_partial) > 0L) max(hist(d_partial, breaks = brks, plot = FALSE)$counts) else 0
+  y_hi_b  <- max(36, h_max_e * 1.28, h_max_p * 1.28)
+  plot(NA, xlim = c(x_lo - 0.02, x_hi), ylim = c(0, y_hi_b),
        xlab = expression(paste("Held-Out Test Set RMSE (", n[test], " = 500)")),
        ylab = "Frequency (out of 100 seeds)",
        main = "(b) Predictive Accuracy vs. Oracle Noise Floor", las = 1)
-  draw_grid_h(seq(0, 35, by = 5))
+  draw_grid_h(pretty(c(0, y_hi_b)))
 
-  hist(d_exact, breaks = brks, col = "#4D4D4D", border = COL_BLACK, add = TRUE)
-  if (length(d_partial) > 0) {
+  if (length(d_exact) > 0L) {
+    hist(d_exact, breaks = brks, col = "#4D4D4D", border = COL_BLACK, add = TRUE)
+  }
+  if (length(d_partial) > 0L) {
     hist(d_partial, breaks = brks, col = COL_LIGHT, border = COL_DARK, add = TRUE)
     hist(d_partial, breaks = brks, density = 26, angle = 45, col = COL_DARK, border = COL_BLACK, add = TRUE)
   }
 
   abline(v = 0.50, col = COL_BLACK, lwd = 2.4, lty = 2)
-  text(0.495, 32.5, expression(paste("Oracle ", sigma == 0.500)), col = COL_BLACK, font = 2, adj = c(1.0, 0.5), cex = 0.80)
+  text(0.495, y_hi_b * 0.90, expression(paste("Oracle ", sigma == 0.500)), col = COL_BLACK, font = 2, adj = c(1.0, 0.5), cex = 0.80)
 
-  arrows(ci_e[1], 27.5, ci_e[2], 27.5, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
-  arrows(ci_e[1], 27.5, ci_e[2], 27.5, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_BLACK)
-  points(mean(d_exact), 27.5, pch = 18, cex = 1.35, col = COL_BLACK)
-  text(ci_e[2] + 0.004, 27.5, sprintf("%.3f", mean(d_exact)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_BLACK)
+  if (length(d_exact) > 0L) {
+    arrows(ci_e[1], y_hi_b * 0.76, ci_e[2], y_hi_b * 0.76, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
+    arrows(ci_e[1], y_hi_b * 0.76, ci_e[2], y_hi_b * 0.76, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_BLACK)
+    points(mean(d_exact), y_hi_b * 0.76, pch = 18, cex = 1.35, col = COL_BLACK)
+    text(ci_e[2] + 0.004, y_hi_b * 0.76, sprintf("%.3f", mean(d_exact)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_BLACK)
+  }
+  if (length(d_partial) > 0L) {
+    arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
+    arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_DARK)
+    points(mean(d_partial), y_hi_b * 0.70, pch = 17, cex = 1.15, col = COL_DARK)
+    text(ci_p[2] + 0.004, y_hi_b * 0.70, sprintf("%.3f", mean(d_partial)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_DARK)
+  }
 
-  arrows(ci_p[1], 25.5, ci_p[2], 25.5, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
-  arrows(ci_p[1], 25.5, ci_p[2], 25.5, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_DARK)
-  points(mean(d_partial), 25.5, pch = 17, cex = 1.15, col = COL_DARK)
-  text(ci_p[2] + 0.004, 25.5, sprintf("%.3f", mean(d_partial)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_DARK)
-
+  leg_b_lbls <- character(0); leg_b_fill <- character(0); leg_b_dens <- numeric(0); leg_b_ang <- numeric(0)
+  if (length(d_exact) > 0L) {
+    leg_b_lbls <- c(leg_b_lbls, sprintf("Exact 3-Clause (%.0f%%, RMSE = %.3f [%.3f, %.3f])", pct_exact, mean(d_exact), ci_e[1], ci_e[2]))
+    leg_b_fill <- c(leg_b_fill, "#4D4D4D"); leg_b_dens <- c(leg_b_dens, NA); leg_b_ang <- c(leg_b_ang, NA)
+  }
+  if (length(d_partial) > 0L) {
+    leg_b_lbls <- c(leg_b_lbls, sprintf("Partial / Sub (%.0f%%, RMSE = %.3f [%.3f, %.3f])", pct_partial, mean(d_partial), ci_p[1], ci_p[2]))
+    leg_b_fill <- c(leg_b_fill, COL_LIGHT); leg_b_dens <- c(leg_b_dens, 26); leg_b_ang <- c(leg_b_ang, 45)
+  }
   legend("topright",
-         legend = c(sprintf("Exact 3-Clause (67%%, RMSE = %.3f [%.3f, %.3f])", mean(d_exact), ci_e[1], ci_e[2]),
-                    sprintf("2-Clause + Sub (33%%, RMSE = %.3f [%.3f, %.3f])", mean(d_partial), ci_p[1], ci_p[2])),
-         fill = c("#4D4D4D", COL_LIGHT),
-         density = c(NA, 26), angle = c(NA, 45),
-         border = c(COL_BLACK, COL_BLACK), bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.70)
+         legend = leg_b_lbls, fill = leg_b_fill, density = leg_b_dens, angle = leg_b_ang,
+         border = rep(COL_BLACK, length(leg_b_lbls)), bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.70)
 })
 
 # ==============================================================================
@@ -531,7 +558,12 @@ save_dual("fig3_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
     points(at_b[k] + 0.14, mu_k, pch = 18, cex = 1.45, col = COL_WHITE)
     points(at_b[k] + 0.14, mu_k, pch = 18, cex = 1.05, col = COL_BLACK)
   }
-  axis(1, at = c(1.5, 4.0), labels = c("Synthetic Kepler\n(22.6x reduction)", "NASA Exoplanets\n(65.6x reduction)"), tick = FALSE, line = 0.6, cex.axis = 0.9)
+  red_syn  <- mean(df_kep$test_rmse_relu, na.rm = TRUE) / mean(df_kep$test_rmse_symbolic, na.rm = TRUE)
+  red_real <- mean(df_real$test_rmse_relu, na.rm = TRUE) / mean(df_real$test_rmse_symbolic, na.rm = TRUE)
+  axis(1, at = c(1.5, 4.0),
+       labels = c(sprintf("Synthetic Kepler\n(%.1fx reduction)", red_syn),
+                  sprintf("NASA Exoplanets\n(%.1fx reduction)", red_real)),
+       tick = FALSE, line = 0.6, cex.axis = 0.9)
   axis(2, at = c(-2.3, -2, -1, 0, 0.6), labels = c("0.005", "0.01", "0.10", "1.00", "4.00"), las = 1)
   abline(h = log10(0.005), lty = 3, col = COL_BLACK, lwd = 1.7)
   text(1.45, log10(0.005) - 0.17, expression(paste("Oracle ", sigma == 0.005)), cex = 0.80, col = COL_BLACK, font = 2)
@@ -539,18 +571,21 @@ save_dual("fig3_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
          fill = fill_b[1:2], border = bord_b[1:2], bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.80)
 
   # Panel C: Active Edges Comparison on NASA Exoplanets (Standard Top-Right Legend)
+  edges_sym  <- df_real$active_edges_symbolic
   edges_relu <- df_real$active_edges_relu
+  mu_es <- mean(edges_sym); sd_es <- sd(edges_sym)
   mu_er <- mean(edges_relu)
   ci_er <- mu_er + c(-1, 1) * qt(0.975, length(edges_relu) - 1) * sd(edges_relu) / sqrt(length(edges_relu))
+  x_max_c <- max(90, max(c(edges_sym, edges_relu), na.rm = TRUE) + 5)
 
-  plot(NA, xlim = c(0, 90), ylim = c(0, 38),
+  plot(NA, xlim = c(0, x_max_c), ylim = c(0, 38),
        xlab = "Number of Active MPM Edges", ylab = "Frequency (out of 100 seeds)",
        main = "(c) Structural Parsimony (NASA Data)", las = 1)
   draw_grid_h(seq(0, 35, by = 5))
   hist(edges_relu, breaks = 15, col = COL_LIGHT, border = COL_DARK, add = TRUE)
 
-  abline(v = 5, col = COL_BLACK, lwd = 3.0)
-  points(5, 33.5, pch = 18, col = COL_BLACK, cex = 1.8)
+  abline(v = mu_es, col = COL_BLACK, lwd = 3.0)
+  points(mu_es, 33.5, pch = 18, col = COL_BLACK, cex = 1.8)
 
   segments(mu_er, 0, mu_er, 30.5, col = COL_DARK, lty = 2, lwd = 1.6)
   arrows(ci_er[1], 30.5, ci_er[2], 30.5, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_DARK)
@@ -558,7 +593,7 @@ save_dual("fig3_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
 
   legend("topright",
          legend = c(
-           "Symbolic-LBBNN: Exact 5.00 edges (SD=0, 100%)",
+           sprintf("Symbolic-LBBNN: %.2f edges (SD=%.2f)", mu_es, sd_es),
            sprintf("ReLU-LBBNN: %.1f edges [%.1f, %.1f]", mu_er, ci_er[1], ci_er[2])
          ),
          col = c(COL_BLACK, COL_DARK),
@@ -571,23 +606,27 @@ save_dual("fig3_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
 # ==============================================================================
 parse_kepler_formulas <- function(f_vec) {
   n <- length(f_vec)
-  c_v <- numeric(n); wM <- numeric(n); wT <- numeric(n)
+  c_v <- rep(NA_real_, n); wM <- rep(NA_real_, n); wT <- rep(NA_real_, n)
   eval_frac <- function(s) {
     s <- gsub("[()]", "", s)
     if (grepl("/", s, fixed = TRUE)) {
       p <- as.numeric(strsplit(s, "/", fixed = TRUE)[[1]])
       return(p[1] / p[2])
     }
-    as.numeric(s)
+    suppressWarnings(as.numeric(s))
   }
   for (i in seq_len(n)) {
     f <- gsub(" ", "", f_vec[i])
-    m_mat <- regmatches(f, regexpr("M_star\\^([0-9./()-]+)", f))
-    wM[i] <- if (length(m_mat) == 1L) eval_frac(sub("M_star\\^", "", m_mat)) else 1/3
-    t_mat <- regmatches(f, regexpr("T\\^([0-9./()-]+)", f))
-    wT[i] <- if (length(t_mat) == 1L) eval_frac(sub("T\\^", "", t_mat)) else 2/3
+    m_mat <- regmatches(f, regexpr("M_star(\\^([0-9./()-]+))?", f))
+    if (length(m_mat) == 1L && nzchar(m_mat)) {
+      wM[i] <- if (grepl("\\^", m_mat)) eval_frac(sub("M_star\\^", "", m_mat)) else 1.0
+    }
+    t_mat <- regmatches(f, regexpr("T(\\^([0-9./()-]+))?", f))
+    if (length(t_mat) == 1L && nzchar(t_mat)) {
+      wT[i] <- if (grepl("\\^", t_mat)) eval_frac(sub("T\\^", "", t_mat)) else 1.0
+    }
     p_mat <- regmatches(f, regexpr("^[0-9.]+(?=\\*M_star)", f, perl = TRUE))
-    c_v[i] <- if (length(p_mat) == 1L) as.numeric(p_mat) else 1.0
+    c_v[i] <- if (length(p_mat) == 1L) as.numeric(p_mat) else ifelse(is.finite(wM[i]) && is.finite(wT[i]), 1.0, NA_real_)
   }
   list(c = c_v, wM = wM, wT = wT)
 }
@@ -622,12 +661,14 @@ save_dual("fig4_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
 
   t_seq <- 10^seq(log10(min(T_norm)), log10(max(T_norm)), length.out = 200)
   pars <- parse_kepler_formulas(df_real$formula)
-  pred_mat <- sapply(seq_along(pars$c), function(k) pars$c[k] * (t_seq^pars$wT[k]))
-  band_lo <- apply(pred_mat, 1, quantile, probs = 0.025)
-  band_hi <- apply(pred_mat, 1, quantile, probs = 0.975)
-
-  polygon(c(t_seq, rev(t_seq)), c(band_lo, rev(band_hi)),
-          col = COL_PALE, border = NA)
+  ok_k <- which(is.finite(pars$c) & is.finite(pars$wT))
+  if (length(ok_k) > 0L) {
+    pred_mat <- sapply(ok_k, function(k) pars$c[k] * (t_seq^pars$wT[k]))
+    band_lo <- apply(pred_mat, 1, quantile, probs = 0.025, na.rm = TRUE)
+    band_hi <- apply(pred_mat, 1, quantile, probs = 0.975, na.rm = TRUE)
+    polygon(c(t_seq, rev(t_seq)), c(band_lo, rev(band_hi)),
+            col = COL_PALE, border = NA)
+  }
 
   points(T_norm[idx_solar_thin], a_obs[idx_solar_thin], pch = 1,  cex = 0.78, col = COL_MID)
   points(T_norm[idx_low_thin],   a_obs[idx_low_thin],   pch = 6,  cex = 0.80, col = COL_DARK)
@@ -637,14 +678,14 @@ save_dual("fig4_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
   lines(t_seq, (2.0^(1/3)) * (t_seq^(2/3)), col = COL_DARK,  lwd = 2.0, lty = 4)
   lines(t_seq, (1.0^(1/3)) * (t_seq^(2/3)), col = COL_BLACK, lwd = 2.7, lty = 1)
 
-  cg_lbl <- if (!is.null(cg_real_df)) {
+  cg_lbl <- if (!is.null(cg_real_df) && any(is.finite(cg_real_df$c_g_hat))) {
     as.expression(bquote(paste(
-      "Grav. const. ", hat(italic(c))[G] == .(sprintf("%.4f", mean(cg_real_df$c_g_hat))) %+-%
-      .(sprintf("%.4f", sd(cg_real_df$c_g_hat))),
-      .(sprintf(" (95%% CI cov: %.0f%%)", 100 * mean(cg_real_df$cov_1_joint)))
+      "Grav. const. ", hat(italic(c))[G] == .(sprintf("%.4f", mean(cg_real_df$c_g_hat, na.rm = TRUE))) %+-%
+      .(sprintf("%.4f", sd(cg_real_df$c_g_hat, na.rm = TRUE))),
+      .(sprintf(" (95%% CI cov: %.0f%%)", 100 * mean(cg_real_df$cov_1_joint, na.rm = TRUE)))
     )))
   } else {
-    expression(paste("Grav. const. ", hat(italic(c))[G] == 1.0005 %+-% 0.0016, " (95% CI cov: 84%)"))
+    expression(paste("Grav. const. ", hat(italic(c))[G] == "NA"))
   }
 
   legend("topleft",
@@ -661,16 +702,10 @@ save_dual("fig4_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
          bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.67)
 
   # Panel B: Covariate Selection Frequency (Pure B&W)
-  k_sel <- c(
-    sum(grepl("M_star", df_real$formula, fixed = TRUE)),
-    sum(grepl("T", df_real$formula, fixed = TRUE)),
-    sum(grepl("mass", df_real$formula, fixed = TRUE)),
-    sum(grepl("radius", df_real$formula, fixed = TRUE)),
-    sum(grepl("ecc", df_real$formula, fixed = TRUE)),
-    sum(grepl("R_star", df_real$formula, fixed = TRUE)),
-    sum(grepl("Z_metal", df_real$formula, fixed = TRUE)),
-    sum(grepl("T_eff", df_real$formula, fixed = TRUE))
-  )
+  cov_nms <- c("M_star", "T", "mass", "radius", "ecc", "R_star", "Z_metal", "T_eff")
+  k_sel <- vapply(cov_nms, function(nm) {
+    sum(grepl(paste0("(^|[^a-zA-Z0-9_])", nm, "([^a-zA-Z0-9_]|$)"), df_real$formula))
+  }, integer(1))
   sel_freq <- (k_sel / nrow(df_real)) * 100
   cis_sel  <- cp_ci(k_sel, nrow(df_real)) * 100
   x_cov    <- 1:8
@@ -730,13 +765,14 @@ save_dual("fig5_friedman_nonlinear", width = 11.4, height = 4.8, plot_fn = funct
   }
   axis(1, at = 1:10, labels = parse(text = paste0("X[", 1:10, "]")), cex.axis = 0.90)
   abline(v = 5.5, lty = 2, col = COL_BLACK, lwd = 1.8)
-  abline(h = 6.0, lty = 3, col = COL_DARK,  lwd = 1.7)
-  draw_padded_text(8.4, 7.6, "Salience Threshold (6 terms)", cex = 0.78, font = 2,
-                   col = COL_BLACK, pad_x = 0.12, pad_y = 0.35, border = COL_DARK)
 
+  mu_sig_occ <- mean(occ_mat[, 1:5], na.rm = TRUE)
+  mu_noi_occ <- mean(occ_mat[, 6:10], na.rm = TRUE)
   legend("topright",
-         legend = c(expression(paste("True Signals ", X[1] * ".." * X[5], " (Mean = 11.7)")),
-                    expression(paste("Noise Covariates ", X[6] * ".." * X[10], " (Mean = 2.5)"))),
+         legend = c(
+           as.expression(bquote(paste("True Signals ", X[1] * ".." * X[5], " (Mean = ", .(sprintf("%.1f", mu_sig_occ)), ")"))),
+           as.expression(bquote(paste("Noise Covariates ", X[6] * ".." * X[10], " (Mean = ", .(sprintf("%.2f", mu_noi_occ)), ")")))
+         ),
          fill = c(COL_SLATE, COL_PALE),
          border = c(COL_BLACK, COL_MID),
          bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.78)
@@ -747,14 +783,18 @@ save_dual("fig5_friedman_nonlinear", width = 11.4, height = 4.8, plot_fn = funct
   mu_d <- mean(dens_pct); se_d <- sd(dens_pct) / sqrt(length(dens_pct))
   mu_r <- mean(rmse_v);   se_r <- sd(rmse_v) / sqrt(length(rmse_v))
   t_cr <- qt(0.975, length(dens_pct) - 1)
+  ci_d <- mu_d + c(-1, 1) * t_cr * se_d
+  ci_r <- mu_r + c(-1, 1) * t_cr * se_r
 
+  x_lim_b <- range(c(dens_pct, ci_d)) + c(-1.5, 1.5)
+  y_lim_b <- range(c(0.95, rmse_v, ci_r)) + c(-0.05, 0.20)
   plot(dens_pct, rmse_v, type = "n",
-       xlim = c(12.5, 25.5), ylim = c(0.92, 1.62),
+       xlim = x_lim_b, ylim = y_lim_b,
        xlab = "MPM Active Path Network Density (%)",
        ylab = expression(paste("Held-Out Test Set RMSE (", n[test], " = 300)")),
-       main = "(b) Sparsity-Accuracy Trade-Off (82.1% Pruned)", las = 1)
-  draw_grid_h(seq(0.9, 1.6, by = 0.1))
-  draw_grid_v(seq(12, 26, by = 2))
+       main = sprintf("(b) Sparsity-Accuracy Trade-Off (%.1f%% Pruned)", 100.0 - mu_d), las = 1)
+  draw_grid_h(pretty(y_lim_b))
+  draw_grid_v(pretty(x_lim_b))
 
   points(dens_pct, rmse_v, pch = 1, col = COL_MID, cex = 0.92)
 
@@ -766,19 +806,19 @@ save_dual("fig5_friedman_nonlinear", width = 11.4, height = 4.8, plot_fn = funct
   lines(ell_pts[, 1], ell_pts[, 2], col = COL_BLACK, lty = 2, lwd = 1.9)
   abline(h = 1.00, lty = 3, col = COL_DARK, lwd = 2.1)
 
-  arrows(mu_d - t_cr * se_d, mu_r, mu_d + t_cr * se_d, mu_r, angle = 90, code = 3, length = 0.04, lwd = 3.2, col = COL_WHITE)
-  arrows(mu_d, mu_r - t_cr * se_r, mu_d, mu_r + t_cr * se_r, angle = 90, code = 3, length = 0.04, lwd = 3.2, col = COL_WHITE)
-  arrows(mu_d - t_cr * se_d, mu_r, mu_d + t_cr * se_d, mu_r, angle = 90, code = 3, length = 0.04, lwd = 2.0, col = COL_BLACK)
-  arrows(mu_d, mu_r - t_cr * se_r, mu_d, mu_r + t_cr * se_r, angle = 90, code = 3, length = 0.04, lwd = 2.0, col = COL_BLACK)
+  arrows(ci_d[1], mu_r, ci_d[2], mu_r, angle = 90, code = 3, length = 0.04, lwd = 3.2, col = COL_WHITE)
+  arrows(mu_d, ci_r[1], mu_d, ci_r[2], angle = 90, code = 3, length = 0.04, lwd = 3.2, col = COL_WHITE)
+  arrows(ci_d[1], mu_r, ci_d[2], mu_r, angle = 90, code = 3, length = 0.04, lwd = 2.0, col = COL_BLACK)
+  arrows(mu_d, ci_r[1], mu_d, ci_r[2], angle = 90, code = 3, length = 0.04, lwd = 2.0, col = COL_BLACK)
   points(mu_d, mu_r, pch = 18, col = COL_WHITE, cex = 2.4)
   points(mu_d, mu_r, pch = 18, col = COL_BLACK, cex = 2.0)
 
   legend("topright",
-         legend = expression(
-           "Mean Density = 17.8% (95% CI [17.5%, 18.2%])",
-           "Mean RMSE = 1.161 (95% CI [1.145, 1.177])",
+         legend = c(
+           sprintf("Mean Density = %.1f%% (95%% CI [%.1f%%, %.1f%%])", mu_d, ci_d[1], ci_d[2]),
+           sprintf("Mean RMSE = %.3f (95%% CI [%.3f, %.3f])", mu_r, ci_r[1], ci_r[2]),
            "95% Bivariate Normal Data Ellipse",
-           paste("Oracle Noise Floor (", sigma == 1.00, ")")
+           "Oracle Noise Floor (sigma = 1.00)"
          ),
          pch = c(18, NA, NA, NA),
          lty = c(NA, NA, 2, 3),
@@ -1064,7 +1104,7 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   par(mfrow = c(2, 2), cex.lab = 0.98, cex.main = 1.03)
 
   # Panel A: Task 1 (Logic) Beta GLMM Out-of-Sample R^2 Log-Odds (explicit wide left mar -> no clipping!)
-  par(mar = c(4.5, 10.6, 3.4, 1.4))
+  par(mar = c(4.5, 12.2, 3.4, 1.4))
   d1 <- gl_log[gl_log$metric == "test_r2" & !gl_log$is_ref, ]
   d1 <- d1[order(d1$estimate), ]
   xr1 <- range(c(0, d1$ci_lo, d1$ci_hi), na.rm = TRUE)

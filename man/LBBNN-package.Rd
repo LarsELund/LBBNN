@@ -14,7 +14,7 @@ Latent binary Bayesian neural networks (LBBNNs) are implemented using 'torch', a
 Authors:
 \itemize{
   \item Aliaksandr Hubin \email{aliaksandr.hubin@nmbu.no}
-  \item Eirik Høyheim \email{eirik.hoyheim@ffi.no}
+  \item Eirik H<U+00F8>yheim \email{eirik.hoyheim@ffi.no}
 }
 
 }

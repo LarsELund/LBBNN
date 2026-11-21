@@ -88,7 +88,8 @@ compute_symbolic_priors <- function(sizes,
   mat_out <- matrix(pi_deep, nrow = out_dim_out, ncol = in_dim_out)
 
   if (isTRUE(input_skip) && n_hidden >= 1L) {
-    eta_skip_out <- logit_1_minus_pi0 + complexity_weight * c_linear
+    c_skip_out <- 0.0
+    eta_skip_out <- logit_1_minus_pi0 + complexity_weight * c_skip_out
     pi_skip_out <- 1.0 / (1.0 + exp(eta_skip_out))
     skip_cols <- seq.int(in_dim_out - p + 1L, in_dim_out)
     mat_out[, skip_cols] <- pi_skip_out

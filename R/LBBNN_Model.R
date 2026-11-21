@@ -87,7 +87,7 @@ lbbnn_net <- torch::nn_module(
                         dims = c(200, 200), device = "cpu", raw_output = FALSE,
                         custom_act = NULL, link = NULL, nll = NULL,
                         bias_inclusion_prob = FALSE, activations = NULL,
-                        sigma_logic = 0.25, tau_logic = 10.0,
+                        sigma_logic = 0.28, tau_logic = 5.0,
                         logic_mode = "product_tnorm", use_concrete = TRUE) {
     self$device <- device
     self$layers <- torch::nn_module_list()
@@ -119,6 +119,7 @@ lbbnn_net <- torch::nn_module(
      #for the first layer input-skip and LBBNNs are the same,
      #but for all subsequent layers, input-skip will have shape (dim + p,dim)
      #where p is the number of variables. (i.e. the first element of sizes)
+     prev_clog_cols <- integer(0)
      for (i in 1:(length(sizes) - 2)) {
       if (i == 1 || input_skip == FALSE) {
         in_shape <- sizes[i]
@@ -143,8 +144,10 @@ lbbnn_net <- torch::nn_module(
           num_transforms = self$num_transforms,
           hidden_dims = self$dims,
           device = self$device,
-          bias_inclusion_prob = self$bias_inclusion_prob
+          bias_inclusion_prob = self$bias_inclusion_prob,
+          prev_clog_cols = prev_clog_cols
         ))
+        prev_clog_cols <- self$layers$children[[i]]$clog_rows
       } else {
         self$layers$append(lbbnn_linear(
           in_shape,
@@ -175,7 +178,9 @@ lbbnn_net <- torch::nn_module(
       num_transforms = self$num_transforms,
       hidden_dims = self$dims,
       device = self$device,
-      bias_inclusion_prob = self$bias_inclusion_prob))
+      bias_inclusion_prob = self$bias_inclusion_prob,
+      use_concrete = isTRUE(self$is_symbolic) && isTRUE(use_concrete),
+      blocked_cols = if (isTRUE(self$is_symbolic)) prev_clog_cols else integer(0)))
 
     if (problem_type == "binary classification") {
       self$out <- torch::nn_sigmoid()
@@ -262,6 +267,9 @@ lbbnn_net <- torch::nn_module(
       for (l in self$layers$children) {
         l$temperature <- tau
       }
+      if (!is.null(self$out_layer) && isTRUE(self$out_layer$use_concrete)) {
+        self$out_layer$temperature <- tau
+      }
     }
   },
   set_debias_mode = function(enabled = TRUE, deterministic_mpm = TRUE) {
@@ -284,6 +292,9 @@ lbbnn_net <- torch::nn_module(
     if (isTRUE(self$is_symbolic)) {
       for (l in self$layers$children) {
         if (!is.null(l$enforce_constraints)) l$enforce_constraints()
+      }
+      if (!is.null(self$out_layer$enforce_constraints)) {
+        self$out_layer$enforce_constraints()
       }
     }
   },
@@ -309,7 +320,6 @@ lbbnn_net <- torch::nn_module(
     for (l in self$layers$children) {
       lamd <- l$lambda_l$detach()
       probs <- torch::torch_sigmoid(lamd)
-      if (!is.null(l$lambda_grad_mask)) probs <- probs * l$lambda_grad_mask
       alpha <- (probs > 0.5) * 1
       alpha$requires_grad <- TRUE
       alpha_mats <- append(alpha_mats, alpha)
@@ -358,7 +368,6 @@ lbbnn_net <- torch::nn_module(
     l0 <- self$layers$children$`0`
     lamd_input <- l0$lambda_l$detach()
     probs_input <- torch::torch_sigmoid(lamd_input)
-    if (!is.null(l0$lambda_grad_mask)) probs_input <- probs_input * l0$lambda_grad_mask
     alpha_input <- (probs_input > 0.5) * 1
     alpha_input$requires_grad <- TRUE
     alpha_mats <- append(alpha_mats, alpha_input)
@@ -369,7 +378,6 @@ lbbnn_net <- torch::nn_module(
         x <- (torch::torch_cat(c(x, x0), dim = 2))
         lamd <- l$lambda_l$detach()
         probs <- torch::torch_sigmoid(lamd)
-        if (!is.null(l$lambda_grad_mask)) probs <- probs * l$lambda_grad_mask
         alpha <- (probs > 0.5) * 1
         alpha$requires_grad <- TRUE
         alpha_mats <- append(alpha_mats, alpha)
@@ -507,7 +515,7 @@ lbbnn_symbolic_net <- function(problem_type = "regression",
                                raw_output = FALSE,
                                bias_inclusion_prob = FALSE,
                                sigma_logic = 0.28,
-                               tau_logic = 10.0,
+                               tau_logic = 5.0,
                                logic_mode = "product_tnorm",
                                use_concrete = TRUE) {
   if (missing(activations) || is.null(activations)) {

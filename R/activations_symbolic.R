@@ -70,6 +70,29 @@ psquare <- function(z, limit = 1e6) {
   z_c^2
 }
 
+#' @title Cubic Activation
+#' @description Computes \eqn{z^3}, clamped to avoid float32 overflow on extreme inputs.
+#' @param z A \code{torch_tensor}.
+#' @param limit Numeric clamping bound, default \code{1e4}.
+#' @return A \code{torch_tensor}.
+#' @export
+pcube <- function(z, limit = 1e4) {
+  z_c <- torch::torch_clamp(z, min = -limit, max = limit)
+  z_c^3
+}
+
+#' @title Shared Smooth Literal Projection for Product-T-Norm Logic Gates
+#' @keywords internal
+compute_logic_literals <- function(x, weight, gate, tau_L = 5.0) {
+  v_c <- torch::torch_clamp(x, min = 0.0, max = 1.0)$unsqueeze(2)
+  w_e <- torch::torch_clamp(weight, min = -10.0, max = 10.0)$unsqueeze(1)
+  g_e <- torch::torch_clamp(gate, min = 0.0, max = 1.0)$unsqueeze(1)
+  s_jk <- g_e * torch::torch_tanh(torch::torch_abs(w_e))
+  pol <- torch::torch_tanh(tau_L * w_e)
+  l_jk <- 0.5 * (1.0 + pol) * v_c + 0.5 * (1.0 - pol) * (1.0 - v_c)
+  list(v_c = v_c, w_e = w_e, g_e = g_e, s_jk = s_jk, l_jk = l_jk)
+}
+
 #' @title Differentiable Logical AND Gate
 #' @description
 #' Computes a differentiable conjunction over binary/continuous features
@@ -82,19 +105,18 @@ psquare <- function(z, limit = 1e6) {
 #' @param weight Weight \code{torch_tensor} of shape \code{(out_logic, in_features)}.
 #' @param gate Gate \code{torch_tensor} of shape \code{(out_logic, in_features)}.
 #' @param MPM logical, whether to evaluate hard Boolean conjunction.
-#' @param tau_L numeric, temperature sharpening for literal sigmoid.
+#' @param tau_L numeric, literal polarity sharpness \eqn{\kappa = 5.0}.
 #' @param mode character, either \code{"product_tnorm"} or \code{"lukasiewicz"}.
 #' @param eps numeric stability constant, default \code{1e-6}.
 #' @return A \code{torch_tensor} of shape \code{(batch, out_logic)}.
 #' @export
 logic_and <- function(x, weight = NULL, gate = NULL, MPM = FALSE,
-                      tau_L = 10.0, mode = c("product_tnorm", "lukasiewicz"),
+                      tau_L = 5.0, mode = c("product_tnorm", "lukasiewicz"),
                       eps = 1e-6) {
   mode <- match.arg(mode)
   if (length(dim(x)) == 1L) {
     x <- x$unsqueeze(1)
   }
-  # Standalone unary fallback if weight/gate are omitted (e.g. direct tensor test)
   if (is.null(weight)) {
     weight <- torch::torch_ones(c(1L, dim(x)[2]), dtype = x$dtype, device = x$device)
   }
@@ -102,28 +124,24 @@ logic_and <- function(x, weight = NULL, gate = NULL, MPM = FALSE,
     gate <- torch::torch_ones_like(weight)
   }
   if (MPM) {
-    x_bin <- torch::torch_clamp(x, 0.0, 1.0)$unsqueeze(2) # (B, 1, D)
-    w_pos <- (weight >= 0)$to(dtype = x$dtype)$unsqueeze(1) # (1, O, D)
-    g_mask <- (gate > 0.5)$to(dtype = x$dtype)$unsqueeze(1) # (1, O, D)
+    x_bin <- torch::torch_clamp(x, 0.0, 1.0)$unsqueeze(2)
+    w_pos <- (weight >= 0)$to(dtype = x$dtype)$unsqueeze(1)
+    g_mask <- (gate > 0.5)$to(dtype = x$dtype)$unsqueeze(1)
     lit <- w_pos * x_bin + (1.0 - w_pos) * (1.0 - x_bin)
     factors <- 1.0 - g_mask * (1.0 - lit)
     has_active <- (torch::torch_sum(g_mask, dim = 3) > 0)$to(dtype = x$dtype)
     return(torch::torch_prod(factors, dim = 3) * has_active)
   }
 
-  x_c <- torch::torch_clamp(x, min = 0.0, max = 1.0)$unsqueeze(2) # (B, 1, D)
-  w_e <- torch::torch_clamp(weight, min = -10.0, max = 10.0)$unsqueeze(1) # (1, O, D)
-  g_e <- torch::torch_clamp(gate, min = 0.0, max = 1.0)$unsqueeze(1) # (1, O, D)
-
+  lit_parts <- compute_logic_literals(x, weight, gate, tau_L = tau_L)
   if (mode == "product_tnorm") {
-    lit_prob <- torch::torch_sigmoid(tau_L * w_e * (x_c - 0.5))
-    factor <- torch::torch_clamp(1.0 - g_e * (1.0 - lit_prob), min = eps, max = 1.0)
+    factor <- torch::torch_clamp(1.0 - lit_parts$s_jk * (1.0 - lit_parts$l_jk), min = eps, max = 1.0)
     log_sum <- torch::torch_sum(torch::torch_log(factor), dim = 3)
     return(torch::torch_exp(log_sum))
   } else {
-    s_w <- torch::torch_tanh(10.0 * w_e)
-    violation <- torch::nnf_relu(s_w - w_e * x_c)
-    return(torch::nnf_relu(1.0 - torch::torch_sum(g_e * violation, dim = 3)))
+    s_w <- torch::torch_tanh(10.0 * lit_parts$w_e)
+    violation <- torch::nnf_relu(s_w - lit_parts$w_e * lit_parts$v_c)
+    return(torch::nnf_relu(1.0 - torch::torch_sum(lit_parts$g_e * violation, dim = 3)))
   }
 }
 
@@ -135,7 +153,7 @@ logic_and <- function(x, weight = NULL, gate = NULL, MPM = FALSE,
 #' @return A \code{torch_tensor} of shape \code{(batch, out_logic)}.
 #' @export
 logic_or <- function(x, weight = NULL, gate = NULL, MPM = FALSE,
-                     tau_L = 10.0, mode = c("product_tnorm", "lukasiewicz"),
+                     tau_L = 5.0, mode = c("product_tnorm", "lukasiewicz"),
                      eps = 1e-6) {
   mode <- match.arg(mode)
   if (length(dim(x)) == 1L) {
@@ -156,19 +174,15 @@ logic_or <- function(x, weight = NULL, gate = NULL, MPM = FALSE,
     return(1.0 - torch::torch_prod(factors, dim = 3))
   }
 
-  x_c <- torch::torch_clamp(x, min = 0.0, max = 1.0)$unsqueeze(2)
-  w_e <- torch::torch_clamp(weight, min = -10.0, max = 10.0)$unsqueeze(1)
-  g_e <- torch::torch_clamp(gate, min = 0.0, max = 1.0)$unsqueeze(1)
-
+  lit_parts <- compute_logic_literals(x, weight, gate, tau_L = tau_L)
   if (mode == "product_tnorm") {
-    lit_prob <- torch::torch_sigmoid(tau_L * w_e * (x_c - 0.5))
-    factor <- torch::torch_clamp(1.0 - g_e * lit_prob, min = eps, max = 1.0)
+    factor <- torch::torch_clamp(1.0 - lit_parts$s_jk * lit_parts$l_jk, min = eps, max = 1.0)
     log_sum <- torch::torch_sum(torch::torch_log(factor), dim = 3)
     return(1.0 - torch::torch_exp(log_sum))
   } else {
-    s_w <- torch::torch_tanh(10.0 * w_e)
-    sat <- 1.0 - torch::nnf_relu(s_w - w_e * x_c)
-    return(torch::torch_clamp(torch::torch_sum(g_e * sat, dim = 3), min = 0.0, max = 1.0))
+    s_w <- torch::torch_tanh(10.0 * lit_parts$w_e)
+    sat <- 1.0 - torch::nnf_relu(s_w - lit_parts$w_e * lit_parts$v_c)
+    return(torch::torch_clamp(torch::torch_sum(lit_parts$g_e * sat, dim = 3), min = 0.0, max = 1.0))
   }
 }
 
@@ -245,6 +259,22 @@ get_symbolic_op <- function(op_name = NULL) {
       forward = function(z, eps = 1e-6) psquare(z),
       sym_str = function(s) paste0("(", s, ")^2"),
       latex_str = function(s) paste0("\\left(", s, "\\right)^2")
+    ),
+    cube = list(
+      name = "cube",
+      cost = 1.0,
+      type = "unary",
+      forward = function(z, eps = 1e-6) pcube(z),
+      sym_str = function(s) paste0("(", s, ")^3"),
+      latex_str = function(s) paste0("\\left(", s, "\\right)^3")
+    ),
+    cb = list(
+      name = "cb",
+      cost = 1.0,
+      type = "unary",
+      forward = function(z, eps = 1e-6) pcube(z),
+      sym_str = function(s) paste0("(", s, ")^3"),
+      latex_str = function(s) paste0("\\left(", s, "\\right)^3")
     ),
     sin = list(
       name = "sin",

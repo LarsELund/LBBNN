@@ -23,9 +23,9 @@
 #' @param is_first_layer Logical, whether this is the first hidden layer.
 #' @param sigma_logic Numeric scalar \eqn{\sigma_L}, standard deviation for the
 #'   bimodal literal mixture prior \eqn{\frac{1}{2}\mathcal{N}(+1, \sigma_L^2) +
-#'   \frac{1}{2}\mathcal{N}(-1, \sigma_L^2)} on logic neurons. Default \code{0.25}.
-#' @param tau_logic Numeric scalar \eqn{\tau_L}, temperature for smooth logic
-#'   literal sigmoids. Default \code{10.0}.
+#'   \frac{1}{2}\mathcal{N}(-1, \sigma_L^2)} on logic neurons. Default \code{0.28}.
+#' @param tau_logic Numeric scalar \eqn{\kappa}, sharpness for smooth logic
+#'   literal polarity tanh. Default \code{5.0}.
 #' @param logic_mode Character, \code{"product_tnorm"} (default) or
 #'   \code{"lukasiewicz"}.
 #' @param use_concrete Logical, whether to sample Concrete / Gumbel-Softmax
@@ -49,8 +49,8 @@ lbbnn_symbolic_linear <- torch::nn_module(
                         density_init = c(-2, 2),
                         input_skip_dim = NULL,
                         is_first_layer = TRUE,
-                        sigma_logic = 0.25,
-                        tau_logic = 10.0,
+                        sigma_logic = 0.28,
+                        tau_logic = 5.0,
                         logic_mode = "product_tnorm",
                         use_concrete = TRUE,
                         flow = FALSE,
@@ -58,7 +58,8 @@ lbbnn_symbolic_linear <- torch::nn_module(
                         hidden_dims = c(200, 200),
                         device = "cpu",
                         bias_inclusion_prob = FALSE,
-                        eps = 1e-6) {
+                        eps = 1e-6,
+                        prev_clog_cols = integer(0)) {
     self$in_features <- as.integer(in_features)
     self$out_features <- as.integer(out_features)
     self$device <- device
@@ -70,6 +71,9 @@ lbbnn_symbolic_linear <- torch::nn_module(
     self$density_init <- density_initialization(density_init[1], density_init[2])
     self$is_first_layer <- isTRUE(is_first_layer)
     self$input_skip_dim <- if (is.null(input_skip_dim)) self$in_features else as.integer(input_skip_dim)
+    pcc <- as.integer(prev_clog_cols)
+    pcc <- pcc[is.finite(pcc) & pcc >= 1L & pcc <= self$in_features]
+    self$prev_clog_cols <- sort(unique(pcc))
     self$sigma_logic <- sigma_logic
     self$tau_logic <- tau_logic
     self$logic_mode <- logic_mode
@@ -87,6 +91,7 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
     # Identify row types
     self$clog_rows <- which(self$act_vec == "clog")
+    self$exp_rows <- which(self$act_vec == "exp")
     self$logic_rows <- which(self$act_vec %in% c("logic_and", "logic_or"))
     self$standard_rows <- setdiff(seq_len(self$out_features), c(self$clog_rows, self$logic_rows))
 
@@ -100,6 +105,23 @@ lbbnn_symbolic_linear <- torch::nn_module(
         self$clog_input_cols[m] <- as.integer(col_idx)
       }
     }
+
+    # Precompute torch_long index tensors for safe/fast index_select slicing
+    for (g_idx in seq_along(self$op_groups)) {
+      idx_g <- as.integer(self$op_groups[[g_idx]]$indices)
+      self$op_groups[[g_idx]]$idx_t <- torch::torch_tensor(idx_g, dtype = torch::torch_long(), device = device)
+      if (self$op_groups[[g_idx]]$type == "clog") {
+        c_cols <- as.integer(self$clog_input_cols[match(idx_g, self$clog_rows)])
+        self$op_groups[[g_idx]]$clog_cols <- c_cols
+        self$op_groups[[g_idx]]$clog_cols_t <- torch::torch_tensor(c_cols, dtype = torch::torch_long(), device = device)
+      }
+    }
+    self$standard_idx_t <- if (length(self$standard_rows) > 0L) {
+      torch::torch_tensor(as.integer(self$standard_rows), dtype = torch::torch_long(), device = device)
+    } else NULL
+    self$logic_idx_t <- if (length(self$logic_rows) > 0L) {
+      torch::torch_tensor(as.integer(self$logic_rows), dtype = torch::torch_long(), device = device)
+    } else NULL
 
     # Variational parameters
     self$weight_mean <- torch::nn_parameter(
@@ -154,27 +176,42 @@ lbbnn_symbolic_linear <- torch::nn_module(
     self$bias_sigma_prior <- torch::torch_zeros(self$out_features, device = device) +
       std_prior(standard_prior)
 
-    # Gradient / parameter freeze masks for clog and logic neurons
+    # Gradient / parameter freeze masks for clog, logic, and Paper Eq. (4) clog -> exp block wiring
     w_mask <- matrix(1.0, nrow = self$out_features, ncol = self$in_features)
     b_mask <- rep(1.0, self$out_features)
     lam_mask <- matrix(1.0, nrow = self$out_features, ncol = self$in_features)
+    block_keep <- matrix(1.0, nrow = self$out_features, ncol = self$in_features)
 
     if (length(self$clog_rows) > 0L) {
       w_mask[self$clog_rows, ] <- 0.0
       b_mask[self$clog_rows] <- 0.0
       lam_mask[self$clog_rows, ] <- 0.0
-      for (m in seq_along(self$clog_rows)) {
-        lam_mask[self$clog_rows[m], self$clog_input_cols[m]] <- 1.0
-      }
     }
     if (length(self$logic_rows) > 0L) {
       # Logic gates do not use an additive bias
       b_mask[self$logic_rows] <- 0.0
     }
+    if (length(self$prev_clog_cols) > 0L) {
+      non_exp_rows <- setdiff(seq_len(self$out_features), c(self$exp_rows, self$clog_rows))
+      non_clog_cols <- setdiff(seq_len(self$in_features), self$prev_clog_cols)
+      if (length(non_exp_rows) > 0L) {
+        w_mask[non_exp_rows, self$prev_clog_cols] <- 0.0
+        lam_mask[non_exp_rows, self$prev_clog_cols] <- 0.0
+        block_keep[non_exp_rows, self$prev_clog_cols] <- 0.0
+      }
+      if (length(self$exp_rows) > 0L && length(non_clog_cols) > 0L) {
+        w_mask[self$exp_rows, non_clog_cols] <- 0.0
+        lam_mask[self$exp_rows, non_clog_cols] <- 0.0
+        block_keep[self$exp_rows, non_clog_cols] <- 0.0
+      }
+    }
 
+    self$has_blocked_entries <- any(block_keep < 0.5)
     self$weight_grad_mask <- torch::torch_tensor(w_mask, dtype = torch::torch_float32(), device = device)
     self$bias_grad_mask <- torch::torch_tensor(b_mask, dtype = torch::torch_float32(), device = device)
     self$lambda_grad_mask <- torch::torch_tensor(lam_mask, dtype = torch::torch_float32(), device = device)
+    self$block_keep_mask <- torch::torch_tensor(block_keep, dtype = torch::torch_float32(), device = device)
+    self$block_zero_mask <- 1.0 - self$block_keep_mask
 
     self$last_domain_loss <- torch::torch_tensor(0.0, device = device)
     self$reset_parameters()
@@ -183,10 +220,43 @@ lbbnn_symbolic_linear <- torch::nn_module(
   reset_parameters = function() {
     torch::with_no_grad({
       torch::nn_init_uniform_(self$weight_mean, -0.1, 0.1)
-      torch::nn_init_normal_(self$weight_rho, mean = -6.0, std = 0.5)
+      torch::nn_init_normal_(self$weight_rho, mean = -2.0, std = 0.2)
       torch::nn_init_uniform_(self$bias_mean, -0.05, 0.05)
-      torch::nn_init_normal_(self$bias_rho, mean = -6.0, std = 0.5)
+      torch::nn_init_normal_(self$bias_rho, mean = -2.0, std = 0.2)
       torch::nn_init_uniform_(self$lambda_l, self$density_init[1], self$density_init[2])
+
+      # Initialize exp biases at 0.0 (monomial scale absorbs into readout)
+      if (length(self$exp_rows) > 0L) {
+        self$bias_mean[self$exp_rows]$fill_(0.0)
+      }
+
+      # Initialize sin/cos weights with fan-in scaled uniform [-1/sqrt(d_in), 1/sqrt(d_in)]
+      trig_rows <- which(self$act_vec %in% c("sin", "cos"))
+      if (length(trig_rows) > 0L) {
+        lim <- 1.0 / sqrt(max(1.0, as.numeric(self$in_features)))
+        for (r_idx in trig_rows) {
+          w_row <- stats::runif(self$in_features, min = -lim, max = lim)
+          self$weight_mean[r_idx, ]$copy_(
+            torch::torch_tensor(w_row, dtype = torch::torch_float32(), device = self$device)
+          )
+        }
+      }
+
+      # Initialize square/cube weights with fan-in scale and U(-0.5, 0.5) bias so derivative != 0 near 0
+      poly_rows <- which(self$act_vec %in% c("square", "cube", "cb"))
+      if (length(poly_rows) > 0L) {
+        lim <- 1.0 / sqrt(max(1.0, as.numeric(self$in_features)))
+        for (r_idx in poly_rows) {
+          w_row <- stats::runif(self$in_features, min = -lim, max = lim)
+          self$weight_mean[r_idx, ]$copy_(
+            torch::torch_tensor(w_row, dtype = torch::torch_float32(), device = self$device)
+          )
+        }
+        b_poly <- stats::runif(length(poly_rows), min = -0.5, max = 0.5)
+        self$bias_mean[poly_rows]$copy_(
+          torch::torch_tensor(b_poly, dtype = torch::torch_float32(), device = self$device)
+        )
+      }
 
       # Initialize logic neurons in the high-gradient region so literal signs can freely polarize to +/- 1
       if (length(self$logic_rows) > 0L) {
@@ -199,30 +269,17 @@ lbbnn_symbolic_linear <- torch::nn_module(
           self$bias_rho[r_idx]$fill_(-10.0)
         }
       }
-
-      # Enforce frozen canonical log (clog) parameters: w = 1 on dedicated input, b = 0
-      if (length(self$clog_rows) > 0L) {
-        for (m in seq_along(self$clog_rows)) {
-          r_idx <- self$clog_rows[m]
-          c_idx <- self$clog_input_cols[m]
-          self$weight_mean[r_idx, ]$fill_(0.0)
-          self$weight_rho[r_idx, ]$fill_(-10.0)
-          self$bias_mean[r_idx]$fill_(0.0)
-          self$bias_rho[r_idx]$fill_(-10.0)
-          self$weight_mean[r_idx, c_idx]$fill_(1.0)
-          # Non-dedicated incoming edges for clog are permanently off
-          for (j in seq_len(self$in_features)) {
-            if (j != c_idx) {
-              self$lambda_l[r_idx, j]$fill_(-20.0)
-            }
-          }
-        }
-      }
     })
+    self$enforce_constraints()
   },
 
   enforce_constraints = function() {
     torch::with_no_grad({
+      if (isTRUE(self$has_blocked_entries)) {
+        self$weight_mean$mul_(self$block_keep_mask)
+        self$weight_rho$mul_(self$block_keep_mask)$add_(self$block_zero_mask * (-10.0))
+        self$lambda_l$mul_(self$block_keep_mask)$add_(self$block_zero_mask * (-20.0))
+      }
       if (length(self$clog_rows) > 0L) {
         for (m in seq_along(self$clog_rows)) {
           r_idx <- self$clog_rows[m]
@@ -232,11 +289,8 @@ lbbnn_symbolic_linear <- torch::nn_module(
           self$bias_mean[r_idx]$fill_(0.0)
           self$bias_rho[r_idx]$fill_(-10.0)
           self$weight_mean[r_idx, c_idx]$fill_(1.0)
-          for (j in seq_len(self$in_features)) {
-            if (j != c_idx) {
-              self$lambda_l[r_idx, j]$fill_(-20.0)
-            }
-          }
+          self$lambda_l[r_idx, ]$fill_(-20.0)
+          self$lambda_l[r_idx, c_idx]$fill_(20.0)
         }
       }
       if (length(self$logic_rows) > 0L) {
@@ -312,7 +366,7 @@ lbbnn_symbolic_linear <- torch::nn_module(
       gate <- gate * self$lambda_grad_mask
       return(gate)
     }
-    self$alpha * self$lambda_grad_mask
+    torch::torch_bernoulli(torch::torch_clamp(self$alpha, min = 0.0, max = 1.0)) * self$lambda_grad_mask
   },
 
   forward = function(input, MPM = FALSE) {
@@ -333,26 +387,30 @@ lbbnn_symbolic_linear <- torch::nn_module(
     for (g_idx in seq_along(self$op_groups)) {
       grp <- self$op_groups[[g_idx]]
       idx <- grp$indices
+      idx_t <- grp$idx_t
       op_name <- grp$op
       op_spec <- get_symbolic_op(op_name)
 
       if (op_spec$type == "clog") {
-        # Canonical positive input log: w = 1, b = 0, gated by learnable gamma_{i, c_i}
-        clog_cols <- self$clog_input_cols[match(idx, self$clog_rows)]
-        x_pos <- input[, clog_cols, drop = FALSE]
+        # Parameter-free canonical positive input log: w = 1, b = 0; gate only under MPM / debias
+        clog_cols <- grp$clog_cols
+        x_pos <- input$index_select(2L, grp$clog_cols_t)
         log_x <- clog(x_pos, eps = self$eps)
-        # Extract dedicated gate for each clog neuron in this group
-        g_vec <- vector("list", length(idx))
-        for (ii in seq_along(idx)) {
-          g_vec[[ii]] <- gate_mat[idx[ii], clog_cols[ii]]$unsqueeze(1)
+        if (isTRUE(MPM) || isTRUE(self$debias_mode)) {
+          g_vec <- vector("list", length(idx))
+          for (ii in seq_along(idx)) {
+            g_vec[[ii]] <- gate_mat[as.integer(idx[ii]), as.integer(clog_cols[ii])]$unsqueeze(1)
+          }
+          g_diag <- torch::torch_cat(g_vec, dim = 1)$unsqueeze(1) # (1, n_clog)
+          out_chunks[[g_idx]] <- log_x * g_diag
+        } else {
+          out_chunks[[g_idx]] <- log_x
         }
-        g_diag <- torch::torch_cat(g_vec, dim = 1)$unsqueeze(1) # (1, n_clog)
-        out_chunks[[g_idx]] <- log_x * g_diag
 
       } else if (op_spec$type == "logic") {
-        w_mean_sub <- self$weight_mean[idx, , drop = FALSE]
-        w_sig_sub <- self$weight_sigma[idx, , drop = FALSE]
-        g_sub <- gate_mat[idx, , drop = FALSE]
+        w_mean_sub <- self$weight_mean$index_select(1L, idx_t)
+        w_sig_sub <- self$weight_sigma$index_select(1L, idx_t)
+        g_sub <- gate_mat$index_select(1L, idx_t)
 
         if (isTRUE(self$debias_mode) || isTRUE(MPM)) {
           out_chunks[[g_idx]] <- op_spec$forward(
@@ -360,11 +418,7 @@ lbbnn_symbolic_linear <- torch::nn_module(
             tau_L = self$tau_logic, mode = self$logic_mode, eps = self$eps
           )
         } else {
-          w_sub <- if (isTRUE(self$training)) {
-            w_mean_sub + w_sig_sub * torch::torch_randn_like(w_sig_sub)
-          } else {
-            w_mean_sub
-          }
+          w_sub <- w_mean_sub + w_sig_sub * torch::torch_randn_like(w_sig_sub)
           out_chunks[[g_idx]] <- op_spec$forward(
             input, weight = w_sub, gate = g_sub, MPM = FALSE,
             tau_L = self$tau_logic, mode = self$logic_mode, eps = self$eps
@@ -373,15 +427,14 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
       } else {
         # Standard unary / algebraic symbolic operators
-        w_mean_sub <- self$weight_mean[idx, , drop = FALSE]
-        w_sig_sub <- self$weight_sigma[idx, , drop = FALSE]
-        b_mean_sub <- self$bias_mean[idx]
-        b_sig_sub <- self$bias_sigma[idx]
-        g_sub <- gate_mat[idx, , drop = FALSE]
-        alpha_sub <- self$alpha[idx, , drop = FALSE]
+        w_mean_sub <- self$weight_mean$index_select(1L, idx_t)
+        w_sig_sub <- self$weight_sigma$index_select(1L, idx_t)
+        b_mean_sub <- self$bias_mean$index_select(1L, idx_t)
+        b_sig_sub <- self$bias_sigma$index_select(1L, idx_t)
+        g_sub <- gate_mat$index_select(1L, idx_t)
 
         if (isTRUE(self$debias_mode)) {
-          w_eff <- w_mean_sub * self$alpha_active_path[idx, , drop = FALSE]
+          w_eff <- w_mean_sub * self$alpha_active_path$index_select(1L, idx_t)
           b_eff <- b_mean_sub
           z_sub <- torch::torch_matmul(input, torch::torch_t(w_eff)) + b_eff
         } else if (isTRUE(MPM)) {
@@ -392,32 +445,20 @@ lbbnn_symbolic_linear <- torch::nn_module(
             w_samp <- torch::torch_normal(w_mean_sub, w_sig_sub)
             b_samp <- torch::torch_normal(b_mean_sub, b_sig_sub)
           }
-          w_eff <- w_samp * self$alpha_active_path[idx, , drop = FALSE]
+          w_eff <- w_samp * self$alpha_active_path$index_select(1L, idx_t)
           if (self$bias_inclusion_prob) {
-            b_samp <- b_samp * (self$bias_alpha[idx] > 0.5)
+            b_samp <- b_samp * (self$bias_alpha$index_select(1L, idx_t) > 0.5)
           }
           z_sub <- torch::torch_matmul(input, torch::torch_t(w_eff)) + b_samp
         } else {
-          # Smooth training: for nonlinear exponential/symbolic operators, avoid
-          # double-counting discrete Bernoulli variance (1 - alpha)*w^2 inside exp()
-          e_w <- w_mean_sub * g_sub
-          if (op_name == "exp") {
-            var_w <- alpha_sub * (w_sig_sub^2)
-          } else {
-            var_w <- alpha_sub * (w_sig_sub^2 + (1.0 - alpha_sub) * w_mean_sub^2)
-          }
+          # Direct pathwise Gaussian weight reparameterization paired with Concrete/Bernoulli gates
+          w_samp <- w_mean_sub + w_sig_sub * torch::torch_randn_like(w_sig_sub)
+          b_samp <- b_mean_sub + b_sig_sub * torch::torch_randn_like(b_sig_sub)
+          w_eff <- w_samp * g_sub
           if (self$bias_inclusion_prob) {
-            b_alp <- self$bias_alpha[idx]
-            e_b_alpha <- b_mean_sub * b_alp
-            var_b_alpha <- b_alp * (b_sig_sub^2 + (1.0 - b_alp) * b_mean_sub^2)
-          } else {
-            e_b_alpha <- b_mean_sub
-            var_b_alpha <- b_sig_sub^2
+            b_samp <- b_samp * self$bias_alpha$index_select(1L, idx_t)
           }
-          e_b <- torch::torch_matmul(input, torch::torch_t(e_w)) + e_b_alpha
-          var_b <- torch::torch_matmul(input^2, torch::torch_t(var_w)) + var_b_alpha
-          eps_noise <- if (isTRUE(self$training)) torch::torch_randn_like(var_b) else torch::torch_zeros_like(var_b)
-          z_sub <- e_b + torch::torch_sqrt(var_b + 1e-12) * eps_noise
+          z_sub <- torch::torch_matmul(input, torch::torch_t(w_eff)) + b_samp
         }
 
         if (op_name == "exp") {
@@ -449,23 +490,24 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
     # 2. Standard Gaussian slab KL for standard_rows
     if (length(self$standard_rows) > 0L) {
-      idx_s <- self$standard_rows
-      a_s <- self$alpha[idx_s, , drop = FALSE]
-      w_m <- self$weight_mean[idx_s, , drop = FALSE]
-      w_s <- self$weight_sigma[idx_s, , drop = FALSE]
-      w_mp <- self$weight_mean_prior[idx_s, , drop = FALSE]
-      w_sp <- self$weight_sigma_prior[idx_s, , drop = FALSE]
+      idx_t <- self$standard_idx_t
+      a_s <- self$alpha$index_select(1L, idx_t)
+      w_m <- self$weight_mean$index_select(1L, idx_t)
+      w_s <- self$weight_sigma$index_select(1L, idx_t)
+      w_mp <- self$weight_mean_prior$index_select(1L, idx_t)
+      w_sp <- self$weight_sigma_prior$index_select(1L, idx_t)
+      lam_m_s <- self$lambda_grad_mask$index_select(1L, idx_t)
 
       kl_gauss_s <- a_s * (
         torch::torch_log(w_sp / w_s) - 0.5 +
           (w_s^2 + (w_m - w_mp)^2) / (2.0 * w_sp^2)
       )
-      total_kl <- total_kl + torch::torch_sum(kl_gauss_s)
+      total_kl <- total_kl + torch::torch_sum(kl_gauss_s * lam_m_s)
 
-      b_m <- self$bias_mean[idx_s]
-      b_s <- self$bias_sigma[idx_s]
-      b_mp <- self$bias_mean_prior[idx_s]
-      b_sp <- self$bias_sigma_prior[idx_s]
+      b_m <- self$bias_mean$index_select(1L, idx_t)
+      b_s <- self$bias_sigma$index_select(1L, idx_t)
+      b_mp <- self$bias_mean_prior$index_select(1L, idx_t)
+      b_sp <- self$bias_sigma_prior$index_select(1L, idx_t)
       kl_bias_s <- torch::torch_sum(
         torch::torch_log(b_sp / b_s) - 0.5 + (b_s^2 + (b_m - b_mp)^2) / (2.0 * b_sp^2)
       )
@@ -474,10 +516,11 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
     # 3. Bimodal mixture slab KL for logic_rows: 0.5 N(+1, sigma_L^2) + 0.5 N(-1, sigma_L^2)
     if (length(self$logic_rows) > 0L) {
-      idx_l <- self$logic_rows
-      a_l <- self$alpha[idx_l, , drop = FALSE]
-      w_m <- self$weight_mean[idx_l, , drop = FALSE]
-      w_s <- self$weight_sigma[idx_l, , drop = FALSE]
+      idx_t <- self$logic_idx_t
+      a_l <- self$alpha$index_select(1L, idx_t)
+      w_m <- self$weight_mean$index_select(1L, idx_t)
+      w_s <- self$weight_sigma$index_select(1L, idx_t)
+      lam_m_l <- self$lambda_grad_mask$index_select(1L, idx_t)
       sig_L <- self$sigma_logic
 
       # Entropy of q(w) = N(w_m, w_s^2): E_q[log q(w)] = -0.5 log(2*pi*e*w_s^2)
@@ -489,7 +532,7 @@ lbbnn_symbolic_linear <- torch::nn_module(
         0.5 * torch::torch_exp(d_pos - m_max) + 0.5 * torch::torch_exp(d_neg - m_max)
       )
       kl_bimodal <- a_l * (torch::torch_log(sig_L / w_s) - 0.5 - log_mix)
-      total_kl <- total_kl + torch::torch_sum(kl_bimodal)
+      total_kl <- total_kl + torch::torch_sum(kl_bimodal * lam_m_l)
     }
 
     total_kl

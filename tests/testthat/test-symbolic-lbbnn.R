@@ -175,3 +175,38 @@ test_that("Toy 4-variable Logic recovery outputs (x1 & !x2)", {
   expect_lt(max(abs(y_eval - y_vec[1:10])), 1e-5)
 })
 
+test_that("predict(..., mpm = FALSE) performs true Monte Carlo BMA while mpm = TRUE is deterministic", {
+  skip_if_not(torch_available())
+  set.seed(99)
+  torch::torch_manual_seed(99)
+
+  n <- 80L
+  x_mat <- matrix(runif(n * 3L, 0.5, 2.0), nrow = n, ncol = 3L)
+  y_vec <- 1.5 * x_mat[, 1] + 0.5 * x_mat[, 2]^2 + rnorm(n, 0, 0.05)
+  dl <- torch::dataloader(torch::tensor_dataset(
+    torch::torch_tensor(x_mat, dtype = torch::torch_float32()),
+    torch::torch_tensor(y_vec, dtype = torch::torch_float32())
+  ), batch_size = 40L, shuffle = TRUE)
+
+  sizes <- c(3L, 4L, 1L)
+  layer_acts <- list(list(square = 2L, id = 2L))
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.4, input_skip = TRUE)
+  inits <- matrix(c(-0.5, 1.5, -0.5, 1.5), nrow = 2L, ncol = 2L)
+  model <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes, prior = priors,
+    std = c(1.0, 1.0), inclusion_inits = inits, activations = layer_acts, device = "cpu"
+  )
+  train_symbolic_lbbnn(
+    epochs = 40L, LBBNN = model, lr = 0.02, train_dl = dl,
+    debias_epochs = 20L, snap_rationals = FALSE, verbose = FALSE
+  )
+
+  preds_bma <- predict(model, newdata = dl, mpm = FALSE, draws = 10L)
+  preds_mpm <- predict(model, newdata = dl, mpm = TRUE, draws = 10L)
+
+  bma_sd <- mean(apply(as.array(preds_bma$cpu())[, , 1], 2L, stats::sd))
+  mpm_sd <- max(apply(as.array(preds_mpm$cpu())[, , 1], 2L, stats::sd))
+  expect_gt(bma_sd, 0.0)
+  expect_equal(mpm_sd, 0.0, tolerance = 1e-7)
+})
+

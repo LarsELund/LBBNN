@@ -70,127 +70,19 @@ load_exoplanet_benchmark <- function(seed = 1, test_frac = 0.25) {
   )
 }
 
-#' Stage 2 log-space monomial candidate refinement for clog -> exp neurons
-#' @keywords internal
-polish_kepler_mpm <- function(model, x_mat, y_vec, snap_tol = 0.08) {
-  n <- nrow(x_mat)
-  p <- ncol(x_mat)
-  if (length(model$layers$children) < 2L) return(invisible(NULL))
-  l1 <- model$layers$children[[1]]
-  l2 <- model$layers$children[[2]]
-  exp_rows <- which(l2$act_vec == "exp")
-  clog_rows <- which(l1$act_vec == "clog")
-  if (length(exp_rows) == 0L || length(clog_rows) < 2L) return(invisible(NULL))
-
-  # Save raw variational exponents on the primary exp neuron before Stage 2 polish
-  w2_raw <- as.matrix(l2$weight_mean$detach()$cpu())
-  probs2 <- as.matrix(torch::torch_sigmoid(l2$lambda_l$detach())$cpu())
-
-  # Identify top candidate positive inputs in log-space regression log(y) ~ log(x)
-  y_pos <- pmax(y_vec, 1e-6)
-  log_y <- log(y_pos)
-  log_X <- log(pmax(x_mat, 1e-6))
-
-  # Score each input j by combining variational inclusion probability and log-space partial correlation
-  vi_scores <- colMeans(probs2[exp_rows, clog_rows, drop = FALSE] * abs(w2_raw[exp_rows, clog_rows, drop = FALSE]))
-  cor_scores <- abs(as.numeric(cor(log_X, log_y)))
-  cor_scores[is.na(cor_scores)] <- 0
-  comb_scores <- scale(vi_scores) + scale(cor_scores)
-
-  # Stepwise BIC selection in log-monomial space over top candidate variables
-  top_cands <- order(comb_scores, decreasing = TRUE)[seq_len(min(p, 6L))]
-  best_subset <- top_cands[1:2]
-  best_bic <- Inf
-
-  for (k in 1:min(3L, length(top_cands))) {
-    combos <- utils::combn(top_cands, k, simplify = FALSE)
-    for (sub_vars in combos) {
-      fit_log <- lm.fit(x = cbind(1.0, log_X[, sub_vars, drop = FALSE]), y = log_y)
-      w_init <- as.numeric(fit_log$coefficients[-1])
-      c_init <- exp(as.numeric(fit_log$coefficients[1]))
-      # Refine via Gauss-Newton / optim on original scale y ~ c * prod(x_j^w_j)
-      obj_fn <- function(par) {
-        pred <- par[1] * exp(as.numeric(log_X[, sub_vars, drop = FALSE] %*% par[-1]))
-        mean((y_vec - pred)^2)
-      }
-      opt_res <- tryCatch(
-        stats::optim(c(c_init, w_init), obj_fn, method = "BFGS"),
-        error = function(e) list(par = c(c_init, w_init), value = obj_fn(c(c_init, w_init)))
-      )
-      mse_val <- opt_res$value
-      bic_val <- n * log(max(mse_val, 1e-12)) + (k + 1.0) * log(n)
-      if (bic_val < best_bic) {
-        best_bic <- bic_val
-        best_subset <- sub_vars
-        best_par <- opt_res$par
-      }
-    }
-  }
-
-  # Store raw Stage 1 variational weights from the best exp row before overwriting
-  best_exp_row <- exp_rows[which.max(rowSums(probs2[exp_rows, best_subset, drop = FALSE]))]
-  if (!is.null(model$raw_state)) {
-    model$raw_state$layers[[2]]$weight_mean[exp_rows[1], ] <- w2_raw[best_exp_row, ]
-  }
-
-  # Write the debiased active path and exponents into exp_rows[1]
-  torch::with_no_grad({
-    l1$alpha_active_path$fill_(0.0)
-    l2$alpha_active_path$fill_(0.0)
-    model$out_layer$alpha_active_path$fill_(0.0)
-
-    r_exp <- exp_rows[1]
-    l2$bias_mean[r_exp]$fill_(0.0)
-    l2$weight_mean[r_exp, ]$fill_(0.0)
-
-    for (idx_m in seq_along(best_subset)) {
-      v_m <- best_subset[idx_m]
-      r_clog <- clog_rows[v_m]
-      c_in <- l1$clog_input_cols[v_m]
-      l1$alpha_active_path[r_clog, c_in]$fill_(1.0)
-      l1$lambda_l[r_clog, c_in]$fill_(4.0)
-
-      l2$alpha_active_path[r_exp, r_clog]$fill_(1.0)
-      l2$lambda_l[r_exp, r_clog]$fill_(4.0)
-      l2$weight_mean[r_exp, r_clog]$fill_(best_par[idx_m + 1L])
-    }
-
-    model$out_layer$alpha_active_path[1, r_exp]$fill_(1.0)
-    model$out_layer$lambda_l[1, r_exp]$fill_(4.0)
-    model$out_layer$weight_mean[1, r_exp]$fill_(best_par[1])
-    model$out_layer$bias_mean[1]$fill_(0.0)
-    model$out_layer$bias_active <- FALSE
-  })
-
-  # Update debiased_state before Stage 2B rational snapping
-  model$debiased_state <- list(
-    layers = lapply(model$layers$children, function(l) {
-      list(
-        weight_mean = as.matrix(l$weight_mean$detach()$cpu()),
-        bias_mean = as.numeric(l$bias_mean$detach()$cpu())
-      )
-    }),
-    out_layer = list(
-      weight_mean = as.matrix(model$out_layer$weight_mean$detach()$cpu()),
-      bias_mean = as.numeric(model$out_layer$bias_mean$detach()$cpu())
-    )
-  )
-}
-
 run_single_kepler_seed <- function(seed = 1,
                                    mode = c("synthetic", "real"),
                                    n = 400,
                                    p = 10,
                                    sigma = 0.005,
-                                   epochs = 400,
-                                   debias_epochs = 200,
+                                   epochs = 450L,
+                                   debias_epochs = 200L,
                                    lr = 0.02,
+                                   n_restarts = 5L,
                                    device = get_compute_device(),
                                    run_relu_baseline = TRUE,
                                    verbose = FALSE) {
   mode <- match.arg(mode)
-  set.seed(seed)
-  torch::torch_manual_seed(seed)
 
   dat <- if (mode == "synthetic") {
     generate_kepler_data(n = n, n_test = 200, p = p, sigma = sigma, seed = seed)
@@ -226,56 +118,98 @@ run_single_kepler_seed <- function(seed = 1,
   stds <- c(1.0, 1.0, 1.0)
   inclusion_inits <- matrix(rep(c(-0.5, 1.5), 3), nrow = 2, ncol = 3)
 
-  model <- lbbnn_net(
-    problem_type = "regression",
-    sizes = sizes,
-    prior = priors,
-    std = stds,
-    inclusion_inits = inclusion_inits,
-    input_skip = TRUE,
-    flow = FALSE,
-    device = device,
-    activations = layer_acts
-  )
+  model_factory <- function() {
+    lbbnn_net(
+      problem_type = "regression",
+      sizes = sizes,
+      prior = priors,
+      std = stds,
+      inclusion_inits = inclusion_inits,
+      input_skip = TRUE,
+      flow = FALSE,
+      device = device,
+      activations = layer_acts
+    )
+  }
 
-  train_symbolic_lbbnn(
+  ms <- fit_symbolic_lbbnn_multistart(
+    model_factory = model_factory,
     epochs = epochs,
-    LBBNN = model,
     lr = lr,
     train_dl = train_dl,
     device = device,
+    n_restarts = n_restarts,
+    seed = seed,
+    kl_warmup_frac = 0.40,
+    burnin_frac = 0.50,
+    tau_start = 0.40,
+    tau_end = 0.04,
     debias_epochs = debias_epochs,
     snap_rationals = TRUE,
+    prune_bic = TRUE,
+    prune_readout = TRUE,
+    var_mode = "jeffreys_profile",
+    post_mode = "laplace_nig_subspace",
     verbose = verbose
   )
+  model <- ms$model
 
   sym <- extract_symbolic_mpm(model, var_names = dat$var_names, digits = 3, simplify = TRUE)
 
-  # Evaluate structural recovery of {M_star, T} (columns 1 and 2) in the same clog -> exp path
-  l2_act <- as.matrix(model$layers$children[[2]]$alpha_active_path$cpu())
-  exp_rows <- which(model$layers$children[[2]]$act_vec == "exp")
-  co_included <- any(vapply(exp_rows, function(r) {
-    l2_act[r, 1] > 0.5 && l2_act[r, 2] > 0.5 && sum(l2_act[r, -c(1, 2)] > 0.5) == 0L
-  }, logical(1)))
+  # Evaluate structural recovery of {M_star, T} (columns 1 and 2) strictly from active MPM paths
+  l1 <- model$layers$children[[1]]
+  l2 <- model$layers$children[[2]]
+  l1_act <- as.matrix(l1$alpha_active_path$cpu()) > 0.5
+  l2_act <- as.matrix(l2$alpha_active_path$cpu()) > 0.5
+  out_act <- as.matrix(model$out_layer$alpha_active_path$cpu()) > 0.5
+  d1 <- nrow(l1_act); d2 <- nrow(l2_act)
+  reach1 <- l1_act[, seq_len(p_eff), drop = FALSE]
+  reach2 <- ((l2_act[, seq_len(d1), drop = FALSE] %*% reach1) +
+             l2_act[, (d1 + 1L):(d1 + p_eff), drop = FALSE]) > 0
+  v_sym <- which(as.numeric((out_act[1, seq_len(d2), drop = FALSE] %*% reach2) +
+                            out_act[1, (d2 + 1L):(d2 + p_eff), drop = FALSE]) > 0)
 
-  w_raw_1 <- model$raw_state$layers[[2]]$weight_mean[1, 1]
-  w_raw_2 <- model$raw_state$layers[[2]]$weight_mean[1, 2]
-  w_deb_1 <- model$debiased_state$layers[[2]]$weight_mean[1, 1]
-  w_deb_2 <- model$debiased_state$layers[[2]]$weight_mean[1, 2]
-  w_snap_mat <- as.matrix(model$layers$children[[2]]$weight_mean$detach()$cpu())
-  w_snap_1 <- w_snap_mat[1, 1]
-  w_snap_2 <- w_snap_mat[1, 2]
+  clog_rows <- which(l1$act_vec == "clog")
+  exp_rows <- which(l2$act_vec == "exp")
+  c1 <- clog_rows[1]; c2 <- clog_rows[2]
+  active_exp_rows <- intersect(exp_rows, which(out_act[1, seq_len(d2)] > 0.5))
+  exact_exp_hits <- active_exp_rows[vapply(active_exp_rows, function(r) {
+    l2_act[r, c1] && l2_act[r, c2] && sum(l2_act[r, -c(c1, c2)]) == 0L
+  }, logical(1))]
+  co_included <- identical(v_sym, c(1L, 2L)) && length(exact_exp_hits) >= 1L
+
+  r_active <- if (length(exact_exp_hits) > 0L) {
+    exact_exp_hits[1]
+  } else if (length(active_exp_rows) > 0L) {
+    active_exp_rows[1]
+  } else {
+    raw_a2 <- model$raw_state$layers[[2]]$alpha
+    exp_rows[which.max(raw_a2[exp_rows, c1] + raw_a2[exp_rows, c2])]
+  }
+
+  w_raw_1 <- model$raw_state$layers[[2]]$weight_mean[r_active, c1]
+  w_raw_2 <- model$raw_state$layers[[2]]$weight_mean[r_active, c2]
+  w_deb_1 <- model$debiased_state$layers[[2]]$weight_mean[r_active, c1]
+  w_deb_2 <- model$debiased_state$layers[[2]]$weight_mean[r_active, c2]
+  w_snap_mat <- as.matrix(l2$weight_mean$detach()$cpu())
+  w_snap_1 <- w_snap_mat[r_active, c1]
+  w_snap_2 <- w_snap_mat[r_active, c2]
 
   err_raw <- abs(w_raw_1 - 1 / 3) + abs(w_raw_2 - 2 / 3)
   err_debiased <- abs(w_deb_1 - 1 / 3) + abs(w_deb_2 - 2 / 3)
-  err_snapped <- abs(w_snap_1 - 1 / 3) + abs(w_snap_2 - 2 / 3)
+  err_snapped <- if (co_included) {
+    abs(w_snap_1 - 1 / 3) + abs(w_snap_2 - 2 / 3)
+  } else {
+    1.0
+  }
 
   torch::with_no_grad({
     pred_sym <- as.numeric(model(x_te, MPM = TRUE)$squeeze()$cpu())
   })
   rmse_sym <- sqrt(mean((pred_sym - dat$y_test)^2))
-  r2_sym <- max(1e-6, min(1 - 1e-6, as.numeric(stats::cor(dat$y_test, pred_sym)^2)))
+  r2_sym <- 1.0 - sum((dat$y_test - pred_sym)^2) / sum((dat$y_test - mean(dat$y_test))^2)
   edges_sym <- nrow(sym$active_paths_df)
+  n_terms_sym <- length(setdiff(names(sym$basis_terms), "(Intercept)"))
 
   # Extract Bayesian Laplace readout posterior for c_G on active clog -> exp monomial
   c_g_hat <- NA_real_; c_g_se <- NA_real_; c_g_ci_low <- NA_real_; c_g_ci_high <- NA_real_
@@ -294,10 +228,16 @@ run_single_kepler_seed <- function(seed = 1,
     }
   }
 
-  # Standard ReLU Input-Skip LBBNN comparison
+  # Standard ReLU Input-Skip LBBNN comparison with genuine active-path variable reachability
   rmse_relu <- NA_real_
+  r2_relu <- NA_real_
+  var_tpr_relu <- NA_real_
+  var_fpr_relu <- NA_real_
+  struct_rec_relu <- NA_integer_
   edges_relu <- NA_integer_
   if (isTRUE(run_relu_baseline)) {
+    set.seed(seed)
+    torch::torch_manual_seed(seed)
     relu_model <- lbbnn_net(
       problem_type = "regression",
       sizes = sizes,
@@ -310,18 +250,26 @@ run_single_kepler_seed <- function(seed = 1,
       activations = NULL
     )
     suppressMessages(
-      train_lbbnn(epochs = min(epochs, 200L), LBBNN = relu_model, lr = 0.01, train_dl = train_dl, device = device)
+      train_lbbnn(epochs = min(epochs, 250L), LBBNN = relu_model, lr = 0.01, train_dl = train_dl, device = device)
     )
     relu_model$compute_paths_input_skip()
     torch::with_no_grad({
       pred_relu <- as.numeric(relu_model(x_te, MPM = TRUE)$squeeze()$cpu())
     })
     rmse_relu <- sqrt(mean((pred_relu - dat$y_test)^2))
-    edges_relu <- as.integer(
-      sum(as.matrix(relu_model$layers$children[[1]]$alpha_active_path$cpu()) > 0.5) +
-      sum(as.matrix(relu_model$layers$children[[2]]$alpha_active_path$cpu()) > 0.5) +
-      sum(as.matrix(relu_model$out_layer$alpha_active_path$cpu()) > 0.5)
-    )
+    r2_relu <- 1.0 - sum((dat$y_test - pred_relu)^2) / sum((dat$y_test - mean(dat$y_test))^2)
+    a1_r <- as.matrix(relu_model$layers$children[[1]]$alpha_active_path$cpu()) > 0.5
+    a2_r <- as.matrix(relu_model$layers$children[[2]]$alpha_active_path$cpu()) > 0.5
+    ao_r <- as.matrix(relu_model$out_layer$alpha_active_path$cpu()) > 0.5
+    reach1_r <- a1_r[, seq_len(p_eff), drop = FALSE]
+    reach2_r <- ((a2_r[, seq_len(d1), drop = FALSE] %*% reach1_r) +
+                 a2_r[, (d1 + 1L):(d1 + p_eff), drop = FALSE]) > 0
+    v_relu <- which(as.numeric((ao_r[1, seq_len(d2), drop = FALSE] %*% reach2_r) +
+                               ao_r[1, (d2 + 1L):(d2 + p_eff), drop = FALSE]) > 0)
+    var_tpr_relu <- mean(c(1L, 2L) %in% v_relu)
+    var_fpr_relu <- mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% v_relu)
+    struct_rec_relu <- as.integer(identical(v_relu, c(1L, 2L)))
+    edges_relu <- as.integer(sum(a1_r) + sum(a2_r) + sum(ao_r))
   }
 
   data.frame(
@@ -331,6 +279,9 @@ run_single_kepler_seed <- function(seed = 1,
     exp_err_raw = err_raw,
     exp_err_debiased = err_debiased,
     exp_err_snapped = err_snapped,
+    var_tpr_symbolic = mean(c(1L, 2L) %in% v_sym),
+    var_fpr_symbolic = mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% v_sym),
+    n_terms_symbolic = n_terms_sym,
     test_rmse_symbolic = rmse_sym,
     test_r2_symbolic = r2_sym,
     c_g_hat = c_g_hat,
@@ -339,9 +290,14 @@ run_single_kepler_seed <- function(seed = 1,
     c_g_ci_high = c_g_ci_high,
     g_si_hat = g_si_hat,
     cg_cov_1 = cg_cov_1,
+    structural_recovery_relu = struct_rec_relu,
+    var_tpr_relu = var_tpr_relu,
+    var_fpr_relu = var_fpr_relu,
     test_rmse_relu = rmse_relu,
+    test_r2_relu = r2_relu,
     active_edges_symbolic = edges_sym,
     active_edges_relu = edges_relu,
+    best_restart = ms$best_restart,
     formula = sym$formula_str,
     latex = sym$latex,
     stringsAsFactors = FALSE

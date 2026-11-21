@@ -2,15 +2,25 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{get_rational_candidates}
 \alias{get_rational_candidates}
-\title{Candidate Rational Exponents Table}
+\title{General Irreducible Rational Candidates (Farey Sequence / Continued Fractions)}
 \usage{
-get_rational_candidates()
+get_rational_candidates(q_max = 6L, max_abs = 3, pi_mult = FALSE)
+}
+\arguments{
+\item{q_max}{Integer maximum denominator, default \code{6L}.}
+
+\item{max_abs}{Numeric maximum absolute multiplier, default \code{3.0}.}
+
+\item{pi_mult}{Logical, if \code{TRUE} returns rational multiples of \eqn{\pi}.}
 }
 \value{
 A \code{data.frame} with columns \code{val} and \code{label}.
 }
 \description{
-Returns the candidate rational numbers used for exponent snapping
-in Stage 2B of \code{\link{train_symbolic_lbbnn}}.
+Programmatically enumerates all irreducible rational fractions
+\eqn{p/q \in \mathbb{Q}} with \eqn{1 \le q \le q_{\max}} and
+\eqn{|p/q| \le \text{max\_abs}} (optionally multiplied by \eqn{\pi} for phase
+constants in trigonometric operators), without any benchmark-specific
+hardcoding.
 }
 \keyword{internal}

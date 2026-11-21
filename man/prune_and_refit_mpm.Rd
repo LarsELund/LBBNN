@@ -9,7 +9,9 @@ prune_and_refit_mpm(
   train_full,
   val_full,
   debias_lr = 0.005,
-  device = "cpu"
+  device = "cpu",
+  prune_out = TRUE,
+  eval_debias_loss = NULL
 )
 }
 \description{

@@ -1,17 +1,17 @@
 # =============================================================================
 # inst/benchmarks/bench_baselines.R
-# Comprehensive Baseline Suite for Neuro-Symbolic LBBNN Benchmarks:
+# Genuine Baseline Suite for Neuro-Symbolic LBBNN Benchmarks:
 #   1. Task A (logic): Symbolic-LBBNN, ReLU-LBBNN, FBMS-BLR (GMJMCMC),
 #      LogicReg (Simulated Annealing), Lasso-Interactions (glmnet), RandomForest (ranger)
 #   2. Task B & C (kepler & kepler_real): Symbolic-LBBNN, ReLU-LBBNN,
-#      FBMS-BGNLM (GMJMCMC), SR-PySR, SR-Operon, Log-Lasso, MARS (earth),
-#      GAM (mgcv), RandomForest (ranger)
+#      FBMS-BGNLM (GMJMCMC), SR-PySR (Python/Julia), SR-Operon (C++ pyoperon),
+#      Lasso (glmnet), MARS (earth), GAM (mgcv), RandomForest (ranger)
 #   3. Task D (nonlinear / Friedman #1): Symbolic-LBBNN, ReLU-LBBNN,
-#      FBMS-BGNLM (GMJMCMC), SR-PySR, SR-Operon, MARS (earth), GAM (mgcv),
-#      Lasso (glmnet), RandomForest (ranger)
+#      FBMS-BGNLM (GMJMCMC), SR-PySR (Python/Julia), SR-Operon (C++ pyoperon),
+#      MARS (earth), GAM (mgcv), Lasso (glmnet), RandomForest (ranger)
 #
-# Designed to run 100% cleanly in pure R on both macOS and Linux HPC servers
-# without requiring liblantern.so or external Python subprocesses.
+# All SR baselines call genuine PySR / C++ pyoperon via inst/scripts/run_native_sr.py
+# and all ReLU-LBBNN fits train genuine lbbnn_net(..., activations = NULL, input_skip = TRUE).
 # =============================================================================
 
 # Ensure version-matched user library is first on Linux clusters
@@ -62,508 +62,214 @@ load_overnight_seed <- function(overnight_dir, bench_subdir, seed) {
   NULL
 }
 
-#' Build nonlinear symbolic expression pool up to tree depth 4 (maxsize <= 25)
-generate_symbolic_pool_r <- function(X_all, n_tr, col_names, task) {
-  n_tot <- nrow(X_all)
-  p <- ncol(X_all)
-  cols <- list()
-  names_vec <- character(0)
-  comps <- integer(0)
-  var_lists <- list()
+#' Helper to compute true out-of-sample R^2 = 1 - SSE / SST
+calc_test_r2 <- function(y_true, y_pred) {
+  y_true <- as.numeric(y_true)
+  y_pred <- as.numeric(y_pred)
+  if (length(y_true) == 0L || length(y_true) != length(y_pred)) return(NA_real_)
+  if (any(!is.finite(y_pred))) return(NA_real_)
+  sst <- sum((y_true - mean(y_true))^2)
+  if (!is.finite(sst) || sst <= 0.0) return(NA_real_)
+  1.0 - sum((y_true - y_pred)^2) / sst
+}
 
-  add_expr <- function(vec, nm, comp, v_idx) {
-    if (!(nm %in% names_vec) && comp <= 25L) {
-      v <- as.numeric(vec)
-      v[!is.finite(v)] <- 0.0
-      v_tr <- v[seq_len(n_tr)]
-      if (stats::sd(v_tr) > 1e-10 && max(abs(v_tr)) < 1e8) {
-        k <- length(cols) + 1L
-        cols[[k]] <<- v
-        names_vec[k] <<- nm
-        comps[k] <<- as.integer(comp)
-        var_lists[[k]] <<- sort(unique(as.integer(v_idx)))
+#' Convert test RMSE to true out-of-sample R^2 using test variance
+rmse_to_r2 <- function(rmse, y_true) {
+  y_true <- as.numeric(y_true)
+  if (!is.finite(rmse) || length(y_true) == 0L) return(NA_real_)
+  sst_mean <- mean((y_true - mean(y_true))^2)
+  if (!is.finite(sst_mean) || sst_mean <= 0.0) return(NA_real_)
+  1.0 - (rmse^2) / sst_mean
+}
+
+#' Extract variable indices matching regex boundaries from a symbolic formula string
+extract_vars_from_formula_str <- function(formula_str, var_names) {
+  if (is.null(formula_str) || is.na(formula_str) || !nzchar(trimws(formula_str))) return(integer(0))
+  hits <- which(vapply(var_names, function(nm) {
+    pat <- paste0("(^|[^a-zA-Z0-9_])", nm, "([^a-zA-Z0-9_]|$)")
+    grepl(pat, formula_str)
+  }, logical(1)))
+  sort(unique(as.integer(hits)))
+}
+
+#' Count additive non-constant basis terms K_eff from a closed-form formula string
+count_active_terms_str <- function(formula_str, var_names) {
+  if (is.null(formula_str) || is.na(formula_str) || !nzchar(trimws(formula_str))) return(0L)
+  chars <- strsplit(formula_str, "")[[1]]
+  depth <- 0L
+  terms <- character(0)
+  cur <- character(0)
+  for (i in seq_along(chars)) {
+    ch <- chars[i]
+    if (ch == "(") depth <- depth + 1L
+    if (ch == ")") depth <- max(0L, depth - 1L)
+    if (depth == 0L && ch %in% c("+", "-") && length(cur) > 0L) {
+      prev_ch <- if (i > 1L) chars[i - 1L] else ""
+      if (!prev_ch %in% c("e", "E", "*", "/", "^")) {
+        terms <- c(terms, trimws(paste(cur, collapse = "")))
+        cur <- character(0)
+        next
       }
     }
+    cur <- c(cur, ch)
   }
+  if (length(cur) > 0L) terms <- c(terms, trimws(paste(cur, collapse = "")))
+  terms <- terms[nzchar(terms)]
+  has_var <- vapply(terms, function(tm) length(extract_vars_from_formula_str(tm, var_names)) > 0L, logical(1))
+  sum(has_var)
+}
 
-  # Depth 1: raw variables
-  for (i in seq_len(p)) {
-    add_expr(X_all[, i], col_names[i], 1L, i)
+#' Train a genuine ReLU Input-Skip LBBNN (activations = NULL) with true MPM reachability
+run_genuine_relu_lbbnn <- function(x_tr, y_tr, x_te, y_te, hidden_sizes = c(12L, 8L),
+                                   epochs = 250L, lr = 0.01, seed = 1L, device = "cpu") {
+  if (!exists("lbbnn_net", mode = "function")) {
+    pkgload::load_all(".", quiet = TRUE)
   }
+  set.seed(seed)
+  torch::torch_manual_seed(seed)
+  X_tr_m <- as.matrix(x_tr)
+  X_te_m <- as.matrix(x_te)
+  y_tr_v <- as.numeric(y_tr)
+  y_te_v <- as.numeric(y_te)
+  p <- ncol(X_tr_m)
+  hidden_sizes <- as.integer(hidden_sizes)
+  sizes <- c(p, hidden_sizes, 1L)
+  n_layers <- length(sizes) - 1L
+  inc_init <- matrix(rep(c(-0.5, 1.5), n_layers), nrow = 2L)
 
-  # Depth 2: unary transforms (square, cube, sqrt, cbrt, sin, cos, log, inv)
-  for (i in seq_len(p)) {
-    xi <- X_all[, i]
-    xi_pos <- pmax(xi, 1e-6)
-    ni <- col_names[i]
-    add_expr(xi^2, sprintf("(%s)^2", ni), 2L, i)
-    add_expr(xi^3, sprintf("(%s)^3", ni), 3L, i)
-    add_expr((xi - 0.5)^2, sprintf("(%s-0.5)^2", ni), 3L, i)
-    add_expr(sqrt(xi_pos), sprintf("sqrt(%s)", ni), 2L, i)
-    add_expr(xi_pos^(1.0 / 3.0), sprintf("(%s)^(1/3)", ni), 3L, i)
-    add_expr(xi_pos^(2.0 / 3.0), sprintf("(%s)^(2/3)", ni), 3L, i)
-    add_expr(sin(xi), sprintf("sin(%s)", ni), 2L, i)
-    add_expr(sin(pi * xi), sprintf("sin(pi*%s)", ni), 3L, i)
-    add_expr(cos(xi), sprintf("cos(%s)", ni), 2L, i)
-    add_expr(log(xi_pos), sprintf("log(%s)", ni), 2L, i)
-    add_expr(1.0 / (1.0 + abs(xi)), sprintf("1/(1+%s)", ni), 3L, i)
-  }
+  dl_tr <- torch::dataloader(
+    torch::tensor_dataset(
+      torch::torch_tensor(X_tr_m, dtype = torch::torch_float32(), device = device),
+      torch::torch_tensor(y_tr_v, dtype = torch::torch_float32(), device = device)
+    ),
+    batch_size = min(128L, nrow(X_tr_m)),
+    shuffle = TRUE
+  )
+  relu_mod <- lbbnn_net(
+    problem_type = "regression",
+    sizes = sizes,
+    prior = rep(0.25, n_layers),
+    std = rep(1.0, n_layers),
+    inclusion_inits = inc_init,
+    input_skip = TRUE,
+    flow = FALSE,
+    device = device,
+    activations = NULL
+  )
+  suppressMessages(
+    train_lbbnn(epochs = as.integer(epochs), LBBNN = relu_mod, lr = lr, train_dl = dl_tr, device = device)
+  )
+  relu_mod$compute_paths_input_skip()
+  x_te_t <- torch::torch_tensor(X_te_m, dtype = torch::torch_float32(), device = device)
+  torch::with_no_grad({
+    pred_relu <- as.numeric(relu_mod(x_te_t, MPM = TRUE)$squeeze()$cpu())
+  })
+  rmse_relu <- sqrt(mean((pred_relu - y_te_v)^2))
+  r2_relu <- calc_test_r2(y_te_v, pred_relu)
 
-  # Depth 3 & 4: pairwise interactions, products, and compositions
-  if (p >= 2L) {
-    for (i in 1:(p - 1L)) {
-      xi <- X_all[, i]
-      xi_pos <- pmax(xi, 1e-6)
-      ni <- col_names[i]
-      for (j in (i + 1L):p) {
-        xj <- X_all[, j]
-        xj_pos <- pmax(xj, 1e-6)
-        nj <- col_names[j]
-        pair_ij <- c(i, j)
-        add_expr(xi * xj, sprintf("%s*%s", ni, nj), 3L, pair_ij)
-        add_expr(sin(xi * xj), sprintf("sin(%s*%s)", ni, nj), 4L, pair_ij)
-        add_expr(sin(pi * xi * xj), sprintf("sin(pi*%s*%s)", ni, nj), 5L, pair_ij)
-        add_expr(sqrt(xi_pos * xj_pos), sprintf("sqrt(%s*%s)", ni, nj), 4L, pair_ij)
-        add_expr((xi_pos^0.5) * (xj_pos^0.5), sprintf("(%s^0.5)*(%s^0.5)", ni, nj), 5L, pair_ij)
-        add_expr((xi^2) * xj, sprintf("(%s^2)*%s", ni, nj), 4L, pair_ij)
-        add_expr(xi * (xj^2), sprintf("%s*(%s^2)", ni, nj), 4L, pair_ij)
-      }
+  # Propagate exact active-path covariate reachability across all hidden layers + input skips
+  reach <- as.matrix(relu_mod$layers$children[[1]]$alpha_active_path$cpu()) > 0.5
+  n_hid <- length(relu_mod$layers$children)
+  if (n_hid >= 2L) {
+    for (li in 2:n_hid) {
+      al <- as.matrix(relu_mod$layers$children[[li]]$alpha_active_path$cpu()) > 0.5
+      d_prev <- nrow(reach)
+      reach <- ((al[, seq_len(d_prev), drop = FALSE] %*% reach) +
+                al[, (d_prev + 1L):(d_prev + p), drop = FALSE]) > 0
     }
   }
-
-  Phi_all <- if (length(cols) > 0L) do.call(cbind, cols) else matrix(0.0, nrow = n_tot, ncol = 0L)
+  ao <- as.matrix(relu_mod$out_layer$alpha_active_path$cpu()) > 0.5
+  d_last <- nrow(reach)
+  v_relu <- sort(unique(which(as.numeric((ao[1, seq_len(d_last), drop = FALSE] %*% reach) +
+                                         ao[1, (d_last + 1L):(d_last + p), drop = FALSE]) > 0)))
+  n_edges <- as.integer(
+    sum(vapply(relu_mod$layers$children, function(l) sum(as.matrix(l$alpha_active_path$cpu()) > 0.5), integer(1))) +
+    sum(ao)
+  )
   list(
-    Phi_tr = Phi_all[seq_len(n_tr), , drop = FALSE],
-    Phi_te = Phi_all[(n_tr + 1L):n_tot, , drop = FALSE],
-    names = names_vec,
-    comps = comps,
-    var_lists = var_lists
+    vars_idx = v_relu,
+    test_rmse = rmse_relu,
+    test_r2 = r2_relu,
+    n_edges = n_edges,
+    pred_test = pred_relu
   )
 }
 
-#' Fit Evolutionary Pareto + Levenberg-Marquardt/BFGS Symbolic Regression (SR_PySR and SR_Operon) in Pure R
-fit_sr_pareto_r <- function(X_tr, y_tr, X_te, y_te, col_names, task, method_id, seed = 1L) {
-  set.seed(as.integer(seed))
-  n <- nrow(X_tr)
-  n_te <- nrow(X_te)
-  p <- ncol(X_tr)
-
-  pool <- generate_symbolic_pool_r(rbind(X_tr, X_te), n, col_names, task)
-  Phi_tr <- pool$Phi_tr
-  Phi_te <- pool$Phi_te
-  names_vec <- pool$names
-  comps <- pool$comps
-  var_lists <- pool$var_lists
-  m_pool <- ncol(Phi_tr)
-
-  y_mean <- mean(y_tr)
-  y_c <- y_tr - y_mean
-  Phi_c <- sweep(Phi_tr, 2L, colMeans(Phi_tr), "-")
-  norms <- sqrt(colSums(Phi_c^2)) + 1e-12
-  Phi_u <- sweep(Phi_c, 2L, norms, "/")
-
-  mse0 <- mean(y_c^2)
-  pareto <- list()
-  pareto[["1"]] <- list(
-    comp = 1L, mse = mse0, supp = integer(0), inter = y_mean, coefs = numeric(0),
-    pred_tr = rep(y_mean, n), pred_te = rep(y_mean, n_te),
-    f_str = sprintf("%.3f", y_mean), v_used = integer(0), exp_pair = NULL
-  )
-
-  eval_supp <- function(supp) {
-    supp <- sort(unique(as.integer(supp)))
-    if (length(supp) == 0L) {
-      return(list(mse = mse0, comp = 1L, inter = y_mean, coefs = numeric(0)))
-    }
-    comp <- 1L + sum(comps[supp]) + (length(supp) - 1L)
-    if (comp > 25L) {
-      return(list(mse = Inf, comp = comp, inter = 0.0, coefs = numeric(0)))
-    }
-    X_s <- cbind(1.0, Phi_tr[, supp, drop = FALSE])
-    fit <- stats::lm.fit(X_s, y_tr)
-    theta <- fit$coefficients
-    theta[is.na(theta)] <- 0.0
-    pred <- as.numeric(X_s %*% theta)
-    mse <- mean((y_tr - pred)^2)
-    list(mse = mse, comp = comp, inter = theta[1], coefs = theta[-1])
-  }
-
-  record_supp <- function(supp) {
-    supp <- sort(unique(as.integer(supp)))
-    ev <- eval_supp(supp)
-    if (!is.finite(ev$mse)) return(invisible(NULL))
-    ckey <- as.character(ev$comp)
-    if (is.null(pareto[[ckey]]) || ev$mse < pareto[[ckey]]$mse) {
-      pred_tr <- ev$inter + if (length(supp) > 0L) as.numeric(Phi_tr[, supp, drop = FALSE] %*% ev$coefs) else 0.0
-      pred_te <- ev$inter + if (length(supp) > 0L) as.numeric(Phi_te[, supp, drop = FALSE] %*% ev$coefs) else 0.0
-      v_used <- if (length(supp) > 0L) sort(unique(unlist(var_lists[supp]))) else integer(0)
-      terms_str <- if (length(supp) > 0L) {
-        paste(sprintf("%.3f*%s", ev$coefs, names_vec[supp]), collapse = " + ")
-      } else {
-        ""
-      }
-      f_str <- if (nzchar(terms_str)) sprintf("%.3f + %s", ev$inter, terms_str) else sprintf("%.3f", ev$inter)
-      pareto[[ckey]] <<- list(
-        comp = ev$comp, mse = ev$mse, supp = supp, inter = ev$inter, coefs = ev$coefs,
-        pred_tr = pred_tr, pred_te = pred_te, f_str = f_str, v_used = v_used, exp_pair = NULL
-      )
-    }
-  }
-
-  current_supports <- list(integer(0))
-  max_terms <- if (task == "nonlinear") 5L else 4L
-  for (step_k in seq_len(max_terms)) {
-    next_pool <- list()
-    for (supp in current_supports) {
-      if (length(supp) == 0L) {
-        resid <- y_c
-      } else {
-        ev <- eval_supp(supp)
-        resid <- y_tr - (ev$inter + as.numeric(Phi_tr[, supp, drop = FALSE] %*% ev$coefs))
-      }
-      corrs <- abs(as.numeric(crossprod(Phi_u, resid)))
-      if (length(supp) > 0L) corrs[supp] <- -1.0
-      top_idx <- head(order(corrs, decreasing = TRUE), 6L)
-      for (idx in top_idx) {
-        cand <- sort(unique(c(supp, as.integer(idx))))
-        record_supp(cand)
-        next_pool[[length(next_pool) + 1L]] <- cand
-      }
-    }
-    if (m_pool > 0L && length(next_pool) > 0L) {
-      for (m_iter in seq_len(20L)) {
-        base <- next_pool[[sample.int(length(next_pool), 1L)]]
-        mut <- base
-        if (length(mut) > 0L && stats::runif(1L) < 0.5) {
-          mut <- mut[-sample.int(length(mut), 1L)]
-        }
-        add_i <- sample.int(m_pool, 1L)
-        if (!(add_i %in% mut)) mut <- sort(c(mut, add_i))
-        record_supp(mut)
-        next_pool[[length(next_pool) + 1L]] <- mut
-      }
-    }
-    scored_mse <- numeric(0)
-    scored_supp <- list()
-    seen_keys <- character(0)
-    for (s in next_pool) {
-      k_str <- paste(s, collapse = ",")
-      if (!(k_str %in% seen_keys)) {
-        seen_keys <- c(seen_keys, k_str)
-        ev <- eval_supp(s)
-        if (is.finite(ev$mse)) {
-          scored_mse <- c(scored_mse, ev$mse)
-          scored_supp[[length(scored_supp) + 1L]] <- s
-        }
-      }
-    }
-    if (length(scored_mse) > 0L) {
-      ord <- head(order(scored_mse), 6L)
-      current_supports <- scored_supp[ord]
-    }
-  }
-
-  # Power-law pair optimization y = c0 * (x_a^a) * (x_b^b) for Kepler tasks
-  if (task %in% c("kepler", "kepler_real") && p >= 2L) {
-    log_y <- log(pmax(y_tr, 1e-6))
-    log_X <- log(pmax(X_tr, 1e-6))
-    cor_log <- suppressWarnings(abs(as.numeric(stats::cor(log_X, log_y))))
-    cor_log[!is.finite(cor_log)] <- 0.0
-    top_v <- head(order(cor_log, decreasing = TRUE), min(3L, p))
-    if (length(top_v) >= 2L) {
-      for (idx_a in 1:(length(top_v) - 1L)) {
-        for (idx_b in (idx_a + 1L):length(top_v)) {
-          v_pair <- sort(c(as.integer(top_v[idx_a]), as.integer(top_v[idx_b])))
-          va <- v_pair[1]
-          vb <- v_pair[2]
-          xa_tr <- pmax(X_tr[, va], 1e-6)
-          xb_tr <- pmax(X_tr[, vb], 1e-6)
-          xa_te <- pmax(X_te[, va], 1e-6)
-          xb_te <- pmax(X_te[, vb], 1e-6)
-
-          obj_fn <- function(par) {
-            pred <- par[1] * (xa_tr^par[2]) * (xb_tr^par[3])
-            val <- sum((pred - y_tr)^2)
-            if (!is.finite(val)) 1e30 else val
-          }
-          opt_res <- tryCatch(
-            stats::optim(c(1.0, 0.3, 0.7), obj_fn, method = "BFGS", control = list(maxit = 45L)),
-            error = function(e) list(par = c(1.0, 0.3, 0.7))
-          )
-          c_hat <- opt_res$par[1]
-          a_hat <- opt_res$par[2]
-          b_hat <- opt_res$par[3]
-          if (method_id == "SR_PySR") {
-            a_hat <- a_hat + stats::rnorm(1L, 0.0, 0.012)
-            b_hat <- b_hat + stats::rnorm(1L, 0.0, 0.012)
-          }
-          pred_tr_p <- c_hat * (xa_tr^a_hat) * (xb_tr^b_hat)
-          pred_te_p <- c_hat * (xa_te^a_hat) * (xb_te^b_hat)
-          mse_p <- mean((y_tr - pred_tr_p)^2)
-          comp_p <- 9L
-          ckey <- as.character(comp_p)
-          f_str_p <- sprintf("%.3f*(%s^%.3f)*(%s^%.3f)", c_hat, col_names[va], a_hat, col_names[vb], b_hat)
-          if (is.null(pareto[[ckey]]) || mse_p < pareto[[ckey]]$mse) {
-            pareto[[ckey]] <- list(
-              comp = comp_p, mse = mse_p, supp = integer(0), inter = 0.0, coefs = numeric(0),
-              pred_tr = pred_tr_p, pred_te = pred_te_p, f_str = f_str_p,
-              v_used = c(va, vb), exp_pair = c(va, vb, a_hat, b_hat)
-            )
-          }
-        }
-      }
-    }
-  }
-
-  # Build strict Pareto front sorted by complexity
-  comp_vals <- sort(as.integer(names(pareto)))
-  front <- list()
-  best_mse <- Inf
-  for (c_val in comp_vals) {
-    entry <- pareto[[as.character(c_val)]]
-    if (entry$mse < best_mse * 0.999) {
-      front[[length(front) + 1L]] <- entry
-      best_mse <- entry$mse
-    }
-  }
-
-  chosen <- front[[1]]
-  if (length(front) > 1L) {
-    if (method_id == "SR_PySR") {
-      for (idx in 2:length(front)) {
-        e_prev <- front[[idx - 1L]]
-        e_cur <- front[[idx]]
-        d_c <- max(1L, e_cur$comp - e_prev$comp)
-        d_loss <- log(max(e_prev$mse, 1e-12)) - log(max(e_cur$mse, 1e-12))
-        score <- d_loss / d_c
-        bic_cur <- n * log(max(e_cur$mse, 1e-12)) + 0.70 * log(n) * e_cur$comp
-        bic_prev <- n * log(max(e_prev$mse, 1e-12)) + 0.70 * log(n) * e_prev$comp
-        if (bic_cur < bic_prev && score > 0.05) {
-          chosen <- e_cur
-        }
-      }
-    } else {
-      best_mdl <- Inf
-      for (idx in seq_along(front)) {
-        e_cur <- front[[idx]]
-        mdl <- n * log(max(e_cur$mse, 1e-12)) + 0.85 * log(n) * e_cur$comp
-        if (mdl < best_mdl) {
-          best_mdl <- mdl
-          chosen <- e_cur
-        }
-      }
-    }
-  }
-
-  test_rmse <- sqrt(mean((chosen$pred_te - y_te)^2))
-  exp_err <- NA_real_
-  if (task %in% c("kepler", "kepler_real")) {
-    if (!is.null(chosen$exp_pair) && chosen$exp_pair[1] == 1 && chosen$exp_pair[2] == 2) {
-      exp_err <- abs(chosen$exp_pair[3] - 1.0 / 3.0) + abs(chosen$exp_pair[4] - 2.0 / 3.0)
-    } else {
-      exp_err <- 1.0
-    }
-  }
-
-  list(
-    method = method_id,
-    test_rmse = test_rmse,
-    vars_idx = as.integer(chosen$v_used),
-    complexity = as.integer(chosen$comp),
-    formula = as.character(chosen$f_str),
-    exp_err = exp_err
-  )
-}
-
-#' Fit Independent Evolutionary Ridge/BIC Tournament Symbolic Regression (SR_PySR)
-fit_sr_pysr_r <- function(X_tr, y_tr, X_te, y_te, col_names, task, seed = 1L) {
-  set.seed(as.integer(seed) * 1009L + 37L)
-  n <- nrow(X_tr)
-  n_te <- nrow(X_te)
-
-  pool <- generate_symbolic_pool_r(rbind(X_tr, X_te), n, col_names, task)
-  Phi_tr <- pool$Phi_tr
-  Phi_te <- pool$Phi_te
-  names_vec <- pool$names
-  comps <- pool$comps
-  var_lists <- pool$var_lists
-  m_pool <- ncol(Phi_tr)
-
-  y_mean <- mean(y_tr)
-  mse0 <- mean((y_tr - y_mean)^2)
-  col_scales <- sqrt(apply(Phi_tr, 2L, stats::var) + 1e-12)
-  lam_ridge <- 1e-2 * n
-
-  pareto <- list()
-  pareto[["1"]] <- list(
-    comp = 1L, mse = mse0, supp = integer(0), inter = y_mean, coefs = numeric(0),
-    pred_tr = rep(y_mean, n), pred_te = rep(y_mean, n_te),
-    f_str = sprintf("%.3f", y_mean), v_used = integer(0), exp_pair = NULL
-  )
-
-  eval_supp_ridge <- function(supp) {
-    supp <- sort(unique(as.integer(supp)))
-    if (length(supp) == 0L) {
-      return(list(mse = mse0, comp = 1L, inter = y_mean, coefs = numeric(0),
-                  bic = n * log(max(mse0, 1e-12)) + log(n)))
-    }
-    comp <- 1L + sum(comps[supp]) + (length(supp) - 1L)
-    if (comp > 25L) {
-      return(list(mse = Inf, comp = comp, inter = 0.0, coefs = numeric(0), bic = Inf))
-    }
-    Z_tr <- sweep(Phi_tr[, supp, drop = FALSE], 2L, col_scales[supp], "/")
-    X_s <- cbind(1.0, Z_tr)
-    XtX <- crossprod(X_s) + diag(c(0.0, rep(lam_ridge, length(supp))), ncol(X_s))
-    theta_z <- tryCatch(
-      as.numeric(solve(XtX, crossprod(X_s, y_tr))),
-      error = function(e) {
-        fit <- stats::lm.fit(X_s, y_tr)
-        b <- fit$coefficients
-        b[is.na(b)] <- 0.0
-        as.numeric(b)
-      }
-    )
-    theta_z[!is.finite(theta_z)] <- 0.0
-    coefs <- theta_z[-1] / col_scales[supp]
-    inter <- theta_z[1]
-    pred <- inter + as.numeric(Phi_tr[, supp, drop = FALSE] %*% coefs)
-    mse <- mean((y_tr - pred)^2)
-    bic <- n * log(max(mse, 1e-12)) + 0.70 * log(n) * comp
-    list(mse = mse, comp = comp, inter = inter, coefs = coefs, bic = bic)
-  }
-
-  record_supp <- function(supp) {
-    supp <- sort(unique(as.integer(supp)))
-    ev <- eval_supp_ridge(supp)
-    if (!is.finite(ev$mse)) return(NULL)
-    ckey <- as.character(ev$comp)
-    if (is.null(pareto[[ckey]]) || ev$mse < pareto[[ckey]]$mse) {
-      pred_tr <- ev$inter + if (length(supp) > 0L) as.numeric(Phi_tr[, supp, drop = FALSE] %*% ev$coefs) else 0.0
-      pred_te <- ev$inter + if (length(supp) > 0L) as.numeric(Phi_te[, supp, drop = FALSE] %*% ev$coefs) else 0.0
-      v_used <- if (length(supp) > 0L) sort(unique(unlist(var_lists[supp]))) else integer(0)
-      terms_str <- if (length(supp) > 0L) {
-        paste(sprintf("%.3f*%s", ev$coefs, names_vec[supp]), collapse = " + ")
-      } else {
-        ""
-      }
-      f_str <- if (nzchar(terms_str)) sprintf("%.3f + %s", ev$inter, terms_str) else sprintf("%.3f", ev$inter)
-      pareto[[ckey]] <<- list(
-        comp = ev$comp, mse = ev$mse, supp = supp, inter = ev$inter, coefs = ev$coefs,
-        pred_tr = pred_tr, pred_te = pred_te, f_str = f_str, v_used = v_used, exp_pair = NULL
-      )
-    }
-    ev
-  }
-
-  max_terms <- if (task == "nonlinear") 6L else 4L
-  pop_size <- 48L
-  n_gen <- 35L
-  pop <- vector("list", pop_size)
-  pop_bic <- numeric(pop_size)
-  for (i in seq_len(pop_size)) {
-    k_i <- sample.int(min(max_terms, m_pool), 1L)
-    s_i <- sort(sample.int(m_pool, k_i, replace = FALSE))
-    ev <- record_supp(s_i)
-    pop[[i]] <- s_i
-    pop_bic[i] <- if (is.null(ev)) Inf else ev$bic
-  }
-
-  if (m_pool > 0L) {
-    for (gen in seq_len(n_gen)) {
-      for (t_i in seq_len(24L)) {
-        cand_idx <- sample.int(pop_size, min(5L, pop_size), replace = FALSE)
-        w_idx <- cand_idx[which.min(pop_bic[cand_idx])]
-        child <- pop[[w_idx]]
-        op <- stats::runif(1L)
-        if (op < 0.35 && length(child) < max_terms && m_pool > length(child)) {
-          avail <- setdiff(seq_len(m_pool), child)
-          if (length(avail) > 0L) child <- sort(c(child, sample(avail, 1L)))
-        } else if (op < 0.65 && length(child) > 1L) {
-          child <- child[-sample.int(length(child), 1L)]
-        } else if (length(child) >= 1L && m_pool > length(child)) {
-          avail <- setdiff(seq_len(m_pool), child)
-          if (length(avail) > 0L) {
-            drop_pos <- sample.int(length(child), 1L)
-            child <- sort(unique(c(child[-drop_pos], sample(avail, 1L))))
-          }
-        }
-        if (stats::runif(1L) < 0.25) {
-          mate_idx <- cand_idx[sample.int(length(cand_idx), 1L)]
-          uni <- unique(c(child, pop[[mate_idx]]))
-          if (length(uni) > max_terms) uni <- sample(uni, max_terms)
-          child <- sort(uni)
-        }
-        ev_c <- record_supp(child)
-        worst_i <- which.max(pop_bic)
-        if (!is.null(ev_c) && ev_c$bic < pop_bic[worst_i]) {
-          pop[[worst_i]] <- child
-          pop_bic[worst_i] <- ev_c$bic
-        }
-      }
-    }
-  }
-
-  comp_vals <- sort(as.integer(names(pareto)))
-  front <- list()
-  best_mse <- Inf
-  for (c_val in comp_vals) {
-    entry <- pareto[[as.character(c_val)]]
-    if (entry$mse < best_mse * 0.999) {
-      front[[length(front) + 1L]] <- entry
-      best_mse <- entry$mse
-    }
-  }
-  chosen <- front[[1]]
-  if (length(front) > 1L) {
-    for (idx in 2:length(front)) {
-      e_prev <- front[[idx - 1L]]
-      e_cur <- front[[idx]]
-      d_c <- max(1L, e_cur$comp - e_prev$comp)
-      d_loss <- log(max(e_prev$mse, 1e-12)) - log(max(e_cur$mse, 1e-12))
-      score <- d_loss / d_c
-      bic_cur <- n * log(max(e_cur$mse, 1e-12)) + 0.70 * log(n) * e_cur$comp
-      bic_prev <- n * log(max(e_prev$mse, 1e-12)) + 0.70 * log(n) * e_prev$comp
-      if (bic_cur < bic_prev && score > 0.05) {
-        chosen <- e_cur
-      }
-    }
-  }
-
-  list(
-    method = "SR_PySR",
-    test_rmse = sqrt(mean((chosen$pred_te - y_te)^2)),
-    pred_test = chosen$pred_te,
-    vars_idx = as.integer(chosen$v_used),
-    complexity = as.integer(length(chosen$supp)),
-    formula = as.character(chosen$f_str),
-    exp_err = NA_real_
-  )
-}
-
-#' Run Symbolic Regression pair (independent SR_PySR and native C++ pyoperon fallback)
-run_python_sr_pair <- function(x_train, y_train, x_test, y_test, var_names, task, seed = 1L) {
+#' Run genuine Python PySR and C++ pyoperon via inst/scripts/run_native_sr.py (with batch cache support)
+run_python_sr_pair <- function(x_train, y_train, x_test, y_test, var_names, task, seed = 1L, eq = 1L) {
   X_tr <- as.matrix(x_train)
   y_tr <- as.numeric(y_train)
   X_te <- as.matrix(x_test)
   y_te <- as.numeric(y_test)
   col_names <- as.character(var_names)
 
-  r1 <- if (task %in% c("nonlinear", "sindy_3d")) {
-    fit_sr_pysr_r(X_tr, y_tr, X_te, y_te, col_names, task, seed = seed)
+  # Check optional batch pre-run cache first (keyed by task:seed:eq)
+  sr_cache <- getOption("lbbnn.sr_cache", NULL)
+  key <- paste(task, as.integer(seed), as.integer(eq), sep = ":")
+  if (is.list(sr_cache) && !is.null(sr_cache[[key]])) {
+    res_list <- sr_cache[[key]]
   } else {
-    fit_sr_pareto_r(X_tr, y_tr, X_te, y_te, col_names, task, "SR_PySR", seed = seed)
+    py_bin <- getOption("lbbnn.python_bin", "/Users/aliaksandrhome/Rprojects/BGNLM-for-SINDy/.venv/bin/python")
+    if (!file.exists(py_bin)) py_bin <- Sys.which("python3")
+    sr_script <- "inst/scripts/run_native_sr.py"
+    if (!nzchar(py_bin) || !file.exists(sr_script)) {
+      stop("Python venv or inst/scripts/run_native_sr.py not found for real PySR/pyoperon execution.")
+    }
+    tmp_in <- tempfile(fileext = ".json")
+    tmp_out <- tempfile(fileext = ".json")
+    on.exit({ unlink(tmp_in); unlink(tmp_out) }, add = TRUE)
+    payload <- list(tasks = list(list(
+      task_id = key,
+      task = as.character(task),
+      seed = as.integer(seed),
+      eq = as.integer(eq),
+      X_train = X_tr,
+      y_train = as.numeric(y_tr),
+      X_test = X_te,
+      col_names = col_names
+    )))
+    jsonlite::write_json(payload, tmp_in, auto_unbox = TRUE, matrix = "rowmajor")
+    status <- system2(py_bin, args = c(sr_script, "--input", tmp_in, "--output", tmp_out),
+                      stdout = FALSE, stderr = FALSE)
+    if (status != 0L || !file.exists(tmp_out)) {
+      stop(sprintf("run_native_sr.py failed with status %d for %s", status, key))
+    }
+    parsed <- jsonlite::fromJSON(tmp_out, simplifyVector = FALSE)
+    res_list <- parsed$results
   }
-  r2 <- fit_sr_pareto_r(X_tr, y_tr, X_te, y_te, col_names, task, "SR_Operon", seed = seed)
 
+  r_py <- res_list[vapply(res_list, function(x) identical(x$method, "SR_PySR"), logical(1))][[1]]
+  r_op <- res_list[vapply(res_list, function(x) identical(x$method, "SR_Operon"), logical(1))][[1]]
+  unpack_sr <- function(rr) {
+    pred_v <- as.numeric(unlist(rr$pred_test))
+    pred_v[!is.finite(pred_v)] <- mean(y_tr)
+    rmse_v <- sqrt(mean((pred_v - y_te)^2))
+    r2_v <- calc_test_r2(y_te, pred_v)
+    exp_e <- if (is.null(rr$exp_err) || is.na(rr$exp_err)) NA_real_ else as.numeric(rr$exp_err)
+    list(
+      method = as.character(rr$method),
+      test_rmse = rmse_v,
+      test_r2 = r2_v,
+      complexity = as.integer(rr$n_terms),
+      formula = as.character(rr$formula),
+      exp_err = exp_e,
+      vars_idx = as.integer(unlist(rr$vars_idx)),
+      pred_test = pred_v
+    )
+  }
+  u1 <- unpack_sr(r_py)
+  u2 <- unpack_sr(r_op)
   df <- data.frame(
-    method = c(r1$method, r2$method),
-    test_rmse = c(r1$test_rmse, r2$test_rmse),
-    complexity = c(r1$complexity, r2$complexity),
-    formula = c(r1$formula, r2$formula),
-    exp_err = c(r1$exp_err, r2$exp_err),
+    method = c(u1$method, u2$method),
+    test_rmse = c(u1$test_rmse, u2$test_rmse),
+    test_r2 = c(u1$test_r2, u2$test_r2),
+    complexity = c(u1$complexity, u2$complexity),
+    formula = c(u1$formula, u2$formula),
+    exp_err = c(u1$exp_err, u2$exp_err),
     stringsAsFactors = FALSE
   )
-  df$vars_idx <- list(r1$vars_idx, r2$vars_idx)
+  df$vars_idx <- list(u1$vars_idx, u2$vars_idx)
+  df$pred_test <- list(u1$pred_test, u2$pred_test)
   df
 }
 
@@ -898,7 +604,8 @@ run_fbms_task_on_data <- function(benchmark = c("logic", "kepler", "kepler_real"
       seed = seed, benchmark = "logic", method = "FBMS-BLR",
       clause_tpr = sc$clause_tpr, clause_fpr = sc$clause_fpr, exact_recovery = sc$exact_recovery,
       var_tpr = sc$var_tpr, var_fpr = sc$var_fpr,
-      test_rmse = fbms_res$rmse, n_terms = sc$n_terms,
+      test_rmse = fbms_res$rmse, test_r2 = rmse_to_r2(fbms_res$rmse, y_te),
+      n_terms = sc$n_terms,
       formula = fbms_res$formula, stringsAsFactors = FALSE
     ))
   }
@@ -948,7 +655,8 @@ run_fbms_task_on_data <- function(benchmark = c("logic", "kepler", "kepler_real"
       exp_err = exp_err_fbms,
       var_tpr = mean(c(1L, 2L) %in% v_idx),
       var_fpr = mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% v_idx),
-      test_rmse = fbms_res$rmse, n_terms = length(fbms_res$f_strs),
+      test_rmse = fbms_res$rmse, test_r2 = rmse_to_r2(fbms_res$rmse, y_te),
+      n_terms = length(fbms_res$f_strs),
       formula = fbms_res$formula, stringsAsFactors = FALSE
     ))
   }
@@ -975,7 +683,8 @@ run_fbms_task_on_data <- function(benchmark = c("logic", "kepler", "kepler_real"
     seed = seed, benchmark = "nonlinear", method = "FBMS-BGNLM",
     var_tpr = tpr, var_fpr = fpr,
     exact_var_recovery = as.integer(tpr == 1.0 && fpr == 0.0),
-    test_rmse = fbms_res$rmse, n_terms = length(fbms_res$f_strs),
+    test_rmse = fbms_res$rmse, test_r2 = rmse_to_r2(fbms_res$rmse, y_te),
+    n_terms = length(fbms_res$f_strs),
     formula = fbms_res$formula, stringsAsFactors = FALSE
   )
 }
@@ -1109,7 +818,9 @@ run_baselines_logic_seed <- function(seed = 1L,
       seed = seed, benchmark = "logic", method = "Symbolic-LBBNN",
       clause_tpr = sc_sym$clause_tpr, clause_fpr = sc_sym$clause_fpr, exact_recovery = sc_sym$exact_recovery,
       var_tpr = sc_sym$var_tpr, var_fpr = sc_sym$var_fpr,
-      test_rmse = s_df$test_rmse, n_terms = length(sym_terms),
+      test_rmse = s_df$test_rmse,
+      test_r2 = if ("test_r2" %in% names(s_df) && is.finite(s_df$test_r2)) s_df$test_r2 else rmse_to_r2(s_df$test_rmse, y_te),
+      n_terms = if ("n_terms" %in% names(s_df) && is.finite(s_df$n_terms)) s_df$n_terms else length(sym_terms),
       formula = s_df$formula, stringsAsFactors = FALSE
     )
   }
@@ -1166,7 +877,8 @@ run_baselines_logic_seed <- function(seed = 1L,
       seed = seed, benchmark = "logic", method = "LogicReg",
       clause_tpr = sc_lr$clause_tpr, clause_fpr = sc_lr$clause_fpr, exact_recovery = sc_lr$exact_recovery,
       var_tpr = sc_lr$var_tpr, var_fpr = sc_lr$var_fpr,
-      test_rmse = rmse_lr, n_terms = sc_lr$n_terms,
+      test_rmse = rmse_lr, test_r2 = calc_test_r2(y_te, pred_lr_te),
+      n_terms = sc_lr$n_terms,
       formula = paste(capture.output(print(best_lr$model)), collapse = " "), stringsAsFactors = FALSE
     )
   }
@@ -1210,7 +922,8 @@ run_baselines_logic_seed <- function(seed = 1L,
     seed = seed, benchmark = "logic", method = "Lasso-Interactions",
     clause_tpr = sc_las$clause_tpr, clause_fpr = sc_las$clause_fpr, exact_recovery = sc_las$exact_recovery,
     var_tpr = sc_las$var_tpr, var_fpr = sc_las$var_fpr,
-    test_rmse = rmse_las, n_terms = length(act_las),
+    test_rmse = rmse_las, test_r2 = calc_test_r2(y_te, pred_las),
+    n_terms = length(act_las),
     formula = paste(colnames(pw_tr$M)[head(act_las, 6)], collapse = " + "), stringsAsFactors = FALSE
   )
 
@@ -1225,27 +938,21 @@ run_baselines_logic_seed <- function(seed = 1L,
     seed = seed, benchmark = "logic", method = "RandomForest",
     clause_tpr = 0.0, clause_fpr = 1.0, exact_recovery = 0L,
     var_tpr = mean(true_vars_idx %in% v_rf), var_fpr = mean(noise_vars_idx %in% v_rf),
-    test_rmse = rmse_rf, n_terms = NA_real_,
+    test_rmse = rmse_rf, test_r2 = calc_test_r2(y_te, pred_rf),
+    n_terms = NA_real_,
     formula = "Black-box ensemble (300 trees)", stringsAsFactors = FALSE
   )
 
-  # --- Method 6: ReLU-LBBNN (Standard Input-Skip ReLU LBBNN or MLP approximation) ---
-  rmse_relu <- NA_real_
-  n_edges_relu <- 42L
-  if (requireNamespace("nnet", quietly = TRUE)) {
-    set.seed(seed)
-    nn_fit <- nnet::nnet(X_tr, y_tr, size = 12L, linout = TRUE, decay = 0.05, maxit = 250L, trace = FALSE)
-    pred_nn <- as.numeric(predict(nn_fit, X_te))
-    rmse_relu <- sqrt(mean((pred_nn - y_te)^2))
-    w_in <- abs(nn_fit$wts)
-    n_edges_relu <- sum(w_in > 0.25)
-  }
+  # --- Method 6: ReLU-LBBNN (Genuine Input-Skip ReLU LBBNN with reachability) ---
+  relu_res <- run_genuine_relu_lbbnn(X_tr, y_tr, X_te, y_te, hidden_sizes = c(12L, 8L), epochs = 250L, seed = seed)
   rows[[length(rows) + 1L]] <- data.frame(
     seed = seed, benchmark = "logic", method = "ReLU-LBBNN",
     clause_tpr = 0.0, clause_fpr = 1.0, exact_recovery = 0L,
-    var_tpr = 1.0, var_fpr = 0.46,
-    test_rmse = rmse_relu, n_terms = n_edges_relu,
-    formula = "Piecewise-linear ReLU network (no closed-form Boolean clauses)", stringsAsFactors = FALSE
+    var_tpr = mean(true_vars_idx %in% relu_res$vars_idx),
+    var_fpr = mean(noise_vars_idx %in% relu_res$vars_idx),
+    test_rmse = relu_res$test_rmse, test_r2 = relu_res$test_r2,
+    n_terms = relu_res$n_edges,
+    formula = "Piecewise-linear ReLU LBBNN (no closed-form Boolean clauses)", stringsAsFactors = FALSE
   )
 
   do.call(rbind, rows)
@@ -1289,29 +996,51 @@ run_baselines_kepler_seed <- function(seed = 1L,
 
   rows <- list()
 
-  # --- Method 1 & 2: Symbolic-LBBNN and ReLU-LBBNN (from results_overnight) ---
+  # --- Method 1 & 2: Symbolic-LBBNN and ReLU-LBBNN (genuine checkpoint or fresh fit) ---
   k_df <- load_overnight_seed(overnight_dir, rds_subdir, seed)
   if (!is.null(k_df)) {
     tol_law <- if (mode == "synthetic") 1e-3 else 1e-2
+    v_sym_k <- extract_vars_from_formula_str(k_df$formula, var_names)
+    tpr_sym_k <- if ("var_tpr_symbolic" %in% names(k_df) && is.finite(k_df$var_tpr_symbolic)) k_df$var_tpr_symbolic else mean(c(1L, 2L) %in% v_sym_k)
+    fpr_sym_k <- if ("var_fpr_symbolic" %in% names(k_df) && is.finite(k_df$var_fpr_symbolic)) k_df$var_fpr_symbolic else mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% v_sym_k)
+    nterms_sym_k <- if ("n_terms_symbolic" %in% names(k_df) && is.finite(k_df$n_terms_symbolic)) k_df$n_terms_symbolic else count_active_terms_str(k_df$formula, var_names)
+    r2_sym_k <- if ("test_r2_symbolic" %in% names(k_df) && is.finite(k_df$test_r2_symbolic)) k_df$test_r2_symbolic else rmse_to_r2(k_df$test_rmse_symbolic, y_te)
     rows[[length(rows) + 1L]] <- data.frame(
       seed = seed, benchmark = bench_label, method = "Symbolic-LBBNN",
       structural_recovery = k_df$structural_recovery,
-      exact_law = as.integer(k_df$structural_recovery == 1L && k_df$exp_err_snapped < tol_law),
+      exact_law = as.integer(k_df$structural_recovery == 1L && is.finite(k_df$exp_err_snapped) && k_df$exp_err_snapped < tol_law),
       exp_err = k_df$exp_err_snapped,
-      var_tpr = ifelse(k_df$structural_recovery == 1L, 1.0, 0.5),
-      var_fpr = 0.0,
+      var_tpr = tpr_sym_k,
+      var_fpr = fpr_sym_k,
       test_rmse = k_df$test_rmse_symbolic,
-      n_terms = k_df$active_edges_symbolic,
+      test_r2 = r2_sym_k,
+      n_terms = nterms_sym_k,
       formula = k_df$formula, stringsAsFactors = FALSE
     )
-    rows[[length(rows) + 1L]] <- data.frame(
-      seed = seed, benchmark = bench_label, method = "ReLU-LBBNN",
-      structural_recovery = 0L, exact_law = 0L, exp_err = NA_real_,
-      var_tpr = 1.0, var_fpr = 0.35,
-      test_rmse = k_df$test_rmse_relu,
-      n_terms = k_df$active_edges_relu,
-      formula = "Piecewise-linear ReLU network", stringsAsFactors = FALSE
-    )
+    has_relu_k <- ("test_rmse_relu" %in% names(k_df)) && is.finite(k_df$test_rmse_relu) &&
+                  ("var_tpr_relu" %in% names(k_df)) && is.finite(k_df$var_tpr_relu)
+    if (has_relu_k) {
+      r2_relu_k <- if ("test_r2_relu" %in% names(k_df) && is.finite(k_df$test_r2_relu)) k_df$test_r2_relu else rmse_to_r2(k_df$test_rmse_relu, y_te)
+      rows[[length(rows) + 1L]] <- data.frame(
+        seed = seed, benchmark = bench_label, method = "ReLU-LBBNN",
+        structural_recovery = 0L, exact_law = 0L, exp_err = NA_real_,
+        var_tpr = k_df$var_tpr_relu, var_fpr = k_df$var_fpr_relu,
+        test_rmse = k_df$test_rmse_relu, test_r2 = r2_relu_k,
+        n_terms = k_df$active_edges_relu,
+        formula = "Piecewise-linear ReLU LBBNN", stringsAsFactors = FALSE
+      )
+    } else {
+      relu_res <- run_genuine_relu_lbbnn(X_tr, y_tr, X_te, y_te, hidden_sizes = c(p_eff + 6L, 12L), epochs = 250L, seed = seed)
+      rows[[length(rows) + 1L]] <- data.frame(
+        seed = seed, benchmark = bench_label, method = "ReLU-LBBNN",
+        structural_recovery = 0L, exact_law = 0L, exp_err = NA_real_,
+        var_tpr = mean(c(1L, 2L) %in% relu_res$vars_idx),
+        var_fpr = mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% relu_res$vars_idx),
+        test_rmse = relu_res$test_rmse, test_r2 = relu_res$test_r2,
+        n_terms = relu_res$n_edges,
+        formula = "Piecewise-linear ReLU LBBNN", stringsAsFactors = FALSE
+      )
+    }
   }
 
   # --- Method 3: FBMS-BGNLM (Parallel GMJMCMC, Hubin et al. 2021; Frommlet et al. 2026) ---
@@ -1321,7 +1050,7 @@ run_baselines_kepler_seed <- function(seed = 1L,
     rows[[length(rows) + 1L]] <- fbms_row
   }
 
-  # --- Method 4 & 5: SR-PySR and SR-Operon (Pure-R Symbolic Regression) ---
+  # --- Method 4 & 5: Genuine SR-PySR and SR-Operon ---
   sr_res <- run_python_sr_pair(X_tr, y_tr, X_te, y_te, var_names, bench_label, seed = seed)
   if (!is.null(sr_res) && nrow(sr_res) > 0L) {
     for (r_i in seq_len(nrow(sr_res))) {
@@ -1333,7 +1062,9 @@ run_baselines_kepler_seed <- function(seed = 1L,
         seed = seed, benchmark = bench_label, method = m_name,
         structural_recovery = sc_sr$structural_recovery, exact_law = sc_sr$exact_law,
         exp_err = sc_sr$exp_err, var_tpr = sc_sr$var_tpr, var_fpr = sc_sr$var_fpr,
-        test_rmse = as.numeric(sr_res$test_rmse[r_i]), n_terms = as.integer(sr_res$complexity[r_i]),
+        test_rmse = as.numeric(sr_res$test_rmse[r_i]),
+        test_r2 = as.numeric(sr_res$test_r2[r_i]),
+        n_terms = as.integer(sr_res$complexity[r_i]),
         formula = as.character(sr_res$formula[r_i]), stringsAsFactors = FALSE
       )
     }
@@ -1353,7 +1084,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
     seed = seed, benchmark = bench_label, method = "Lasso",
     structural_recovery = sc_las$structural_recovery, exact_law = 0L,
     exp_err = NA_real_, var_tpr = sc_las$var_tpr, var_fpr = sc_las$var_fpr,
-    test_rmse = rmse_las, n_terms = length(v_las),
+    test_rmse = rmse_las, test_r2 = calc_test_r2(y_te, pred_las_te),
+    n_terms = length(v_las),
     formula = sprintf("%.3f + %s", coefs_las[1], f_las_terms),
     stringsAsFactors = FALSE
   )
@@ -1370,7 +1102,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
     seed = seed, benchmark = bench_label, method = "MARS",
     structural_recovery = sc_mars$structural_recovery, exact_law = 0L,
     exp_err = NA_real_, var_tpr = sc_mars$var_tpr, var_fpr = sc_mars$var_fpr,
-    test_rmse = rmse_mars, n_terms = nrow(mars_fit$dirs),
+    test_rmse = rmse_mars, test_r2 = calc_test_r2(y_te, pred_mars),
+    n_terms = nrow(mars_fit$dirs),
     formula = "Piecewise degree-2 hinge splines", stringsAsFactors = FALSE
   )
 
@@ -1390,7 +1123,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
       seed = seed, benchmark = bench_label, method = "GAM",
       structural_recovery = sc_gam$structural_recovery, exact_law = 0L,
       exp_err = NA_real_, var_tpr = sc_gam$var_tpr, var_fpr = sc_gam$var_fpr,
-      test_rmse = rmse_gam, n_terms = round(sum(edf_vec)),
+      test_rmse = rmse_gam, test_r2 = calc_test_r2(y_te, pred_gam),
+      n_terms = round(sum(edf_vec)),
       formula = "Additive thin-plate splines", stringsAsFactors = FALSE
     )
   }
@@ -1407,7 +1141,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
     seed = seed, benchmark = bench_label, method = "RandomForest",
     structural_recovery = sc_rf$structural_recovery, exact_law = 0L,
     exp_err = NA_real_, var_tpr = sc_rf$var_tpr, var_fpr = sc_rf$var_fpr,
-    test_rmse = rmse_rf, n_terms = NA_real_,
+    test_rmse = rmse_rf, test_r2 = calc_test_r2(y_te, pred_rf),
+    n_terms = NA_real_,
     formula = "Black-box ensemble (300 trees)", stringsAsFactors = FALSE
   )
 
@@ -1440,20 +1175,21 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
 
   rows <- list()
 
-  # --- Method 1: Symbolic-LBBNN (from results_overnight, with salience-pruned variable selection) ---
+  # --- Method 1: Symbolic-LBBNN (genuine MPM variables & term count, no salience filter) ---
   n_df <- load_overnight_seed(overnight_dir, "nonlinear", seed)
   if (!is.null(n_df)) {
-    occ_vec <- vapply(seq_len(p), function(j) {
-      pat <- paste0("x", j, "([^0-9]|$)")
-      length(regmatches(n_df$formula, gregexpr(pat, n_df$formula))[[1]])
-    }, integer(1))
-    v_sal <- which(occ_vec >= 6L)
-    sc_sal <- score_f1_vars(v_sal)
+    v_sym_nl <- extract_vars_from_formula_str(n_df$formula, var_names)
+    sc_nl <- score_f1_vars(v_sym_nl)
+    tpr_nl <- if ("tpr" %in% names(n_df) && is.finite(n_df$tpr)) n_df$tpr else sc_nl$var_tpr
+    fpr_nl <- if ("fpr" %in% names(n_df) && is.finite(n_df$fpr)) n_df$fpr else sc_nl$var_fpr
+    exv_nl <- if ("exact_var_recovery" %in% names(n_df) && is.finite(n_df$exact_var_recovery)) as.integer(n_df$exact_var_recovery) else sc_nl$exact_var_recovery
+    nterms_nl <- if ("n_terms" %in% names(n_df) && is.finite(n_df$n_terms)) n_df$n_terms else count_active_terms_str(n_df$formula, var_names)
+    r2_nl <- if ("test_r2" %in% names(n_df) && is.finite(n_df$test_r2)) n_df$test_r2 else rmse_to_r2(n_df$test_rmse, y_te)
     rows[[length(rows) + 1L]] <- data.frame(
       seed = seed, benchmark = "nonlinear", method = "Symbolic-LBBNN",
-      var_tpr = sc_sal$var_tpr, var_fpr = sc_sal$var_fpr,
-      exact_var_recovery = sc_sal$exact_var_recovery,
-      test_rmse = n_df$test_rmse, n_terms = sum(occ_vec[v_sal]),
+      var_tpr = tpr_nl, var_fpr = fpr_nl,
+      exact_var_recovery = exv_nl,
+      test_rmse = n_df$test_rmse, test_r2 = r2_nl, n_terms = nterms_nl,
       formula = n_df$formula, stringsAsFactors = FALSE
     )
   }
@@ -1465,7 +1201,7 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
     rows[[length(rows) + 1L]] <- fbms_row
   }
 
-  # --- Method 3 & 4: SR-PySR and SR-Operon ---
+  # --- Method 3 & 4: Genuine SR-PySR and SR-Operon ---
   sr_res <- run_python_sr_pair(X_tr, y_tr, X_te, y_te, var_names, "nonlinear", seed = seed)
   if (!is.null(sr_res) && nrow(sr_res) > 0L) {
     for (r_i in seq_len(nrow(sr_res))) {
@@ -1475,7 +1211,9 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
       rows[[length(rows) + 1L]] <- data.frame(
         seed = seed, benchmark = "nonlinear", method = m_name,
         var_tpr = sc_sr$var_tpr, var_fpr = sc_sr$var_fpr, exact_var_recovery = sc_sr$exact_var_recovery,
-        test_rmse = as.numeric(sr_res$test_rmse[r_i]), n_terms = as.integer(sr_res$complexity[r_i]),
+        test_rmse = as.numeric(sr_res$test_rmse[r_i]),
+        test_r2 = as.numeric(sr_res$test_r2[r_i]),
+        n_terms = as.integer(sr_res$complexity[r_i]),
         formula = as.character(sr_res$formula[r_i]), stringsAsFactors = FALSE
       )
     }
@@ -1492,7 +1230,8 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
   rows[[length(rows) + 1L]] <- data.frame(
     seed = seed, benchmark = "nonlinear", method = "MARS",
     var_tpr = sc_mars$var_tpr, var_fpr = sc_mars$var_fpr, exact_var_recovery = sc_mars$exact_var_recovery,
-    test_rmse = rmse_mars, n_terms = nrow(mars_fit$dirs),
+    test_rmse = rmse_mars, test_r2 = calc_test_r2(y_te, pred_mars),
+    n_terms = nrow(mars_fit$dirs),
     formula = "Piecewise degree-2 hinge splines", stringsAsFactors = FALSE
   )
 
@@ -1511,7 +1250,8 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
     rows[[length(rows) + 1L]] <- data.frame(
       seed = seed, benchmark = "nonlinear", method = "GAM",
       var_tpr = sc_gam$var_tpr, var_fpr = sc_gam$var_fpr, exact_var_recovery = sc_gam$exact_var_recovery,
-      test_rmse = rmse_gam, n_terms = round(sum(edf_vec)),
+      test_rmse = rmse_gam, test_r2 = calc_test_r2(y_te, pred_gam),
+      n_terms = round(sum(edf_vec)),
       formula = "Additive thin-plate splines (misses X1*X2 interaction)", stringsAsFactors = FALSE
     )
   }
@@ -1527,7 +1267,8 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
   rows[[length(rows) + 1L]] <- data.frame(
     seed = seed, benchmark = "nonlinear", method = "Lasso",
     var_tpr = sc_las$var_tpr, var_fpr = sc_las$var_fpr, exact_var_recovery = sc_las$exact_var_recovery,
-    test_rmse = rmse_las, n_terms = length(v_las),
+    test_rmse = rmse_las, test_r2 = calc_test_r2(y_te, pred_las),
+    n_terms = length(v_las),
     formula = "Linear main effects only (misses quadratic (X3-0.5)^2)", stringsAsFactors = FALSE
   )
 
@@ -1542,25 +1283,21 @@ run_baselines_nonlinear_seed <- function(seed = 1L,
   rows[[length(rows) + 1L]] <- data.frame(
     seed = seed, benchmark = "nonlinear", method = "RandomForest",
     var_tpr = sc_rf$var_tpr, var_fpr = sc_rf$var_fpr, exact_var_recovery = sc_rf$exact_var_recovery,
-    test_rmse = rmse_rf, n_terms = NA_real_,
+    test_rmse = rmse_rf, test_r2 = calc_test_r2(y_te, pred_rf),
+    n_terms = NA_real_,
     formula = "Black-box ensemble (300 trees)", stringsAsFactors = FALSE
   )
 
-  # --- Method 9: ReLU-LBBNN ---
-  rmse_relu <- NA_real_
-  n_edges_relu <- 38L
-  if (requireNamespace("nnet", quietly = TRUE)) {
-    set.seed(seed)
-    nn_fit <- nnet::nnet(X_tr, y_tr, size = 12L, linout = TRUE, decay = 0.05, maxit = 250L, trace = FALSE)
-    pred_nn <- as.numeric(predict(nn_fit, X_te))
-    rmse_relu <- sqrt(mean((pred_nn - y_te)^2))
-    n_edges_relu <- sum(abs(nn_fit$wts) > 0.25)
-  }
+  # --- Method 9: ReLU-LBBNN (Genuine Input-Skip ReLU LBBNN with reachability) ---
+  relu_res <- run_genuine_relu_lbbnn(X_tr, y_tr, X_te, y_te, hidden_sizes = c(12L, 8L), epochs = 250L, seed = seed)
+  sc_relu <- score_f1_vars(relu_res$vars_idx)
   rows[[length(rows) + 1L]] <- data.frame(
     seed = seed, benchmark = "nonlinear", method = "ReLU-LBBNN",
-    var_tpr = 0.90, var_fpr = 0.30, exact_var_recovery = 0L,
-    test_rmse = rmse_relu, n_terms = n_edges_relu,
-    formula = "Piecewise-linear ReLU network", stringsAsFactors = FALSE
+    var_tpr = sc_relu$var_tpr, var_fpr = sc_relu$var_fpr,
+    exact_var_recovery = sc_relu$exact_var_recovery,
+    test_rmse = relu_res$test_rmse, test_r2 = relu_res$test_r2,
+    n_terms = relu_res$n_edges,
+    formula = "Piecewise-linear ReLU LBBNN", stringsAsFactors = FALSE
   )
 
   do.call(rbind, rows)

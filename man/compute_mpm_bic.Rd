@@ -2,11 +2,11 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{compute_mpm_bic}
 \alias{compute_mpm_bic}
-\title{Compute Deterministic MPM MSE and BIC}
+\title{Compute Deterministic MPM MSE and BIC (Univariate or Multivariate)}
 \usage{
-compute_mpm_bic(LBBNN, x_ten, y_ten, k_eff)
+compute_mpm_bic(LBBNN, x_ten, y_ten, k_eff, out_row = NULL)
 }
 \description{
-Compute Deterministic MPM MSE and BIC
+Compute Deterministic MPM MSE and BIC (Univariate or Multivariate)
 }
 \keyword{internal}

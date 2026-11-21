@@ -31,7 +31,7 @@ run_psock_map <- function(items, worker_fn, cores = n_cores) {
   parallel::parLapplyLB(cl, items, worker_fn)
 }
 
-run_friedman_variant <- function(arch = c("2layer_pruned", "3layer"), n_seeds = 100L) {
+run_friedman_variant <- function(arch = c("2layer", "2layer_pruned", "3layer"), n_seeds = 100L) {
   arch <- match.arg(arch)
   ckpt_dir <- file.path("results_baselines/nonlinear", paste0("checkpoints_", arch))
   dir.create(ckpt_dir, recursive = TRUE, showWarnings = FALSE)
@@ -44,7 +44,7 @@ run_friedman_variant <- function(arch = c("2layer_pruned", "3layer"), n_seeds = 
     set.seed(s); torch::torch_manual_seed(s)
     res <- run_single_nonlinear_seed(
       seed = s, n = 500, n_test = 300, p = 10, sigma = 1.0,
-      epochs = 120, debias_epochs = 60, lr = 0.02,
+      epochs = 400L, debias_epochs = 150L, lr = 0.02, n_restarts = 5L,
       arch = arch, device = "cpu", verbose = FALSE
     )
     saveRDS(res, ckpt_f)
@@ -124,8 +124,10 @@ run_universal_bank_check <- function(seeds = 1:10) {
     dl <- torch::dataloader(torch::tensor_dataset(x_tr, y_tr), batch_size = min(128L, nrow(dat$x_train)), shuffle = TRUE)
 
     priors <- compute_symbolic_priors(sizes, acts, base_prior = base_p, depth_decay = 0.4, complexity_weight = comp_w, input_skip = TRUE)
-    m <- lbbnn_symbolic_net("regression", sizes, priors, rep(1.0, length(sizes) - 1L), inc, acts)
-    train_symbolic_lbbnn(epochs = 120, LBBNN = m, lr = 0.02, train_dl = dl, debias_epochs = 60,
+    stds_u <- if (task == "friedman") c(1.0, 1.0, 2.5, 1.0) else rep(1.0, length(sizes) - 1L)
+    m <- lbbnn_symbolic_net("regression", sizes, priors, stds_u, inc, acts)
+    train_symbolic_lbbnn(epochs = 250L, LBBNN = m, lr = 0.02, train_dl = dl, debias_epochs = 100L,
+                         tau_start = 0.40, tau_end = 0.04,
                          snap_rationals = TRUE, prune_bic = TRUE, prune_readout = TRUE, verbose = FALSE)
     sym <- extract_symbolic_mpm(m, var_names = colnames(dat$x_train), digits = 3)
     df_e <- sym$active_paths_df
@@ -186,15 +188,18 @@ run_universal_bank_check <- function(seeds = 1:10) {
 }
 
 if (sys.nframe() == 0L) {
+  df_2u <- run_friedman_variant("2layer", n_seeds = 100L)
   df_2p <- run_friedman_variant("2layer_pruned", n_seeds = 100L)
   df_3l <- run_friedman_variant("3layer", n_seeds = 100L)
 
   sum_nl <- rbind(
     data.frame(
-      variant = "Symbolic-LBBNN (2-Layer, Unpruned MPM baseline)",
-      n_seeds = 100L,
-      tpr_mean = NA_real_, fpr_mean = NA_real_, exact_var_mean = NA_real_, exact_eq_mean = 0.0,
-      n_edges_mean = 58.99, test_rmse_mean = 1.1612, test_r2_mean = NA_real_
+      variant = "Symbolic-LBBNN (2-Layer, Unpruned MPM)",
+      n_seeds = nrow(df_2u),
+      tpr_mean = mean(df_2u$tpr), fpr_mean = mean(df_2u$fpr),
+      exact_var_mean = mean(df_2u$exact_var_recovery), exact_eq_mean = mean(df_2u$exact_eq_recovery),
+      n_edges_mean = mean(df_2u$active_edges), test_rmse_mean = mean(df_2u$test_rmse),
+      test_r2_mean = mean(df_2u$test_r2)
     ),
     data.frame(
       variant = "Symbolic-LBBNN (2-Layer + Readout Pruning)",

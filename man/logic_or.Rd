@@ -9,7 +9,7 @@ logic_or(
   weight = NULL,
   gate = NULL,
   MPM = FALSE,
-  tau_L = 10,
+  tau_L = 5,
   mode = c("product_tnorm", "lukasiewicz"),
   eps = 1e-06
 )
@@ -24,7 +24,7 @@ logic_or(
 
 \item{MPM}{logical, whether to evaluate hard Boolean conjunction.}
 
-\item{tau_L}{numeric, temperature sharpening for literal sigmoid.}
+\item{tau_L}{numeric, literal polarity sharpness \eqn{\kappa = 5.0}.}
 
 \item{mode}{character, either \code{"product_tnorm"} or \code{"lukasiewicz"}.}
 

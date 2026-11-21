@@ -7,8 +7,8 @@
 #   Mode C1 : var_mode = "jeffreys_ema" + post_mode = "variational_readout_prune"
 #   Mode C2 : var_mode = "jeffreys_ema" + post_mode = "laplace_nig_subspace"
 #
-# Tests strictly within-MPM post-training (use_bgnlm_screen = FALSE, no external
-# raw-data candidate dictionary cheating) across all 5 benchmarks.
+# Tests strictly within-MPM post-training (no external raw-data screening)
+# across all 5 benchmarks, including analytic Jeffreys-profile Stage-1 inference.
 # ==============================================================================
 
 suppressPackageStartupMessages({
@@ -178,7 +178,7 @@ run_one_ablation_case <- function(bench, seed, mode_name, var_mode, post_mode, d
     prune_bic = TRUE, prune_readout = (post_mode == "laplace_nig_subspace"),
     prior_sd_post = 10.0,
     var_mode = var_mode, oracle_sigma = oracle_sig,
-    post_mode = post_mode, use_bgnlm_screen = FALSE,
+    post_mode = post_mode,
     verbose = FALSE
   )
 
@@ -251,11 +251,13 @@ if (sys.nframe() == 0L) {
   n_seeds <- if (length(args) >= 1L) as.integer(args[1]) else 5L
   benches <- c("logic", "kepler", "kepler_real", "friedman_3layer", "sindy_3d")
   modes <- list(
-    list(name = "A_Oracle_VIonly",       vm = "oracle",       pm = "variational_only"),
-    list(name = "A2_Oracle_NIG",         vm = "oracle",       pm = "laplace_nig_subspace"),
-    list(name = "B_JeffreysEMA_VIonly",  vm = "jeffreys_ema", pm = "variational_only"),
-    list(name = "C1_JeffreysEMA_RO_VI",  vm = "jeffreys_ema", pm = "variational_readout_prune"),
-    list(name = "C2_JeffreysEMA_NIG",    vm = "jeffreys_ema", pm = "laplace_nig_subspace")
+    list(name = "A_Oracle_VIonly",         vm = "oracle",           pm = "variational_only"),
+    list(name = "A2_Oracle_NIG",           vm = "oracle",           pm = "laplace_nig_subspace"),
+    list(name = "B_JeffreysEMA_VIonly",    vm = "jeffreys_ema",     pm = "variational_only"),
+    list(name = "C1_JeffreysEMA_RO_VI",    vm = "jeffreys_ema",     pm = "variational_readout_prune"),
+    list(name = "C2_JeffreysEMA_NIG",      vm = "jeffreys_ema",     pm = "laplace_nig_subspace"),
+    list(name = "D_JeffreysProf_VIonly",   vm = "jeffreys_profile", pm = "variational_only"),
+    list(name = "D2_JeffreysProf_NIG",     vm = "jeffreys_profile", pm = "laplace_nig_subspace")
   )
   grid <- expand.grid(bench = benches, seed = seq_len(n_seeds), mode_i = seq_along(modes), stringsAsFactors = FALSE)
 
