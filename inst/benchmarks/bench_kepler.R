@@ -79,6 +79,9 @@ run_single_kepler_seed <- function(seed = 1,
                                    debias_epochs = 200L,
                                    lr = 0.02,
                                    n_restarts = 5L,
+                                   batch_size = 128L,
+                                   kl_warmup_frac = 0.40,
+                                   burnin_frac = 0.50,
                                    device = get_compute_device(),
                                    run_relu_baseline = TRUE,
                                    verbose = FALSE) {
@@ -97,7 +100,7 @@ run_single_kepler_seed <- function(seed = 1,
   x_te <- torch::torch_tensor(dat$x_test, dtype = torch::torch_float32(), device = device)
 
   train_ds <- torch::tensor_dataset(x_tr, y_tr)
-  train_dl <- torch::dataloader(train_ds, batch_size = min(128L, n_eff), shuffle = TRUE)
+  train_dl <- torch::dataloader(train_ds, batch_size = min(as.integer(batch_size), n_eff), shuffle = TRUE)
 
   # 2-hidden-layer Input-Skip Symbolic LBBNN:
   # Layer 1: list(clog = p_eff, id = 4, sin = 2)
@@ -140,8 +143,8 @@ run_single_kepler_seed <- function(seed = 1,
     device = device,
     n_restarts = n_restarts,
     seed = seed,
-    kl_warmup_frac = 0.40,
-    burnin_frac = 0.50,
+    kl_warmup_frac = kl_warmup_frac,
+    burnin_frac = burnin_frac,
     tau_start = 0.40,
     tau_end = 0.04,
     debias_epochs = debias_epochs,
