@@ -1,0 +1,35 @@
+Warning messages:
+1: package ‘survival’ was built under R version 4.4.3 
+2: package ‘earth’ was built under R version 4.4.3 
+3: package ‘plotmo’ was built under R version 4.4.3 
+4: package ‘plotrix’ was built under R version 4.4.3 
+5: package ‘ranger’ was built under R version 4.4.3 
+[INFO] Loaded native SR cache with 600 keys.
+==================================================================
+[START] V11 100-Seed Suite (Exoplanets B2 + Friedman #1) | n_seeds=100 | n_cores=8/10 (80% cap, 1 thread/worker)
+==================================================================
+
+[PHASE 1/3] NASA Exoplanets Knob B2 (M=100 seeds, 8 workers)...
+[PHASE 1 DONE in 5361.5s] Exoplanets B2 (M=100): struct=0.720 (72/100) | exact(<1e-2)=0.720 (72/100) | exp_err=0.28343 | terms=1.50 | edges=6.51 | rmse=0.0500 | r2=0.99902 | c_g=0.94157 (SD=0.12967) | g_si=5.8582e-11 | cg_cov=0.100
+
+[PHASE 2/3] Friedman #1 3-Layer (M=100 seeds, 8 workers)...
+[PHASE 2 DONE in 9853.8s] Friedman 3-Layer (M=100): tpr=0.990 | fpr=0.0000 | exact_var=0.950 (95/100) | exact_eq=0.680 (68/100) | terms=4.07 | edges=12.03 | rmse=1.0815 | r2=0.94549
+
+[PHASE 3/3] Friedman #1 2-Layer variants + Baseline Assembly (M=100 seeds, 8 workers)...
+  -> Variant '2layer_pruned' (M=100): tpr=1.000 | fpr=0.0000 | exact_var=1.000 | exact_eq=0.000 | terms=6.33 | edges=14.67 | rmse=1.0737 | r2=0.94738
+  -> Variant '2layer' (M=100): tpr=1.000 | fpr=0.0620 | exact_var=0.730 | exact_eq=0.000 | terms=10.43 | edges=31.01 | rmse=1.1002 | r2=0.94477
+                                     variant n_seeds tpr_mean fpr_mean
+1     Symbolic-LBBNN (2-Layer, Unpruned MPM)     100     1.00    0.062
+2 Symbolic-LBBNN (2-Layer + Readout Pruning)     100     1.00    0.000
+3    Symbolic-LBBNN (3-Layer clog->exp->sin)     100     0.99    0.000
+  exact_var_mean exact_eq_mean n_terms_mean n_edges_mean test_rmse_mean
+1           0.73          0.00        10.43        31.01       1.100237
+2           1.00          0.00         6.33        14.67       1.073711
+3           0.95          0.68         4.07        12.03       1.081538
+  test_r2_mean
+1    0.9447651
+2    0.9473817
+3    0.9454871
+[INFO] Assembling raw_nonlinear_baselines.csv using best variant: Symbolic-LBBNN (3-Layer clog->exp->sin) (results_baselines/nonlinear/checkpoints_3layer_genuine)
+
+[ALL PHASES COMPLETE in 28115.7s] Saved results_baselines/kepler_real/summary_kepler_real_b2_genuine.csv and results_baselines/nonlinear/raw_nonlinear_baselines.csv.
