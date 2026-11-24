@@ -39,7 +39,7 @@ load_first_csv <- function(...) {
 df_logic <- load_first_csv("results_baselines/logic/summary_logic_genuine.csv", "results_overnight/logic/summary_logic.csv")
 df_kep   <- load_first_csv("results_baselines/kepler/summary_kepler_genuine.csv", "results_overnight/kepler/summary_kepler.csv")
 df_real  <- load_first_csv("results_baselines/kepler_real/summary_kepler_real_genuine.csv", "results_overnight/kepler_real/summary_kepler_real.csv")
-df_nl    <- load_first_csv("results_baselines/nonlinear/raw_friedman_2layer_pruned.csv", "results_baselines/nonlinear/raw_friedman_3layer.csv", "results_overnight/nonlinear/summary_nonlinear.csv")
+df_nl    <- load_first_csv("results_baselines/nonlinear/raw_friedman_3layer.csv", "results_baselines/nonlinear/raw_friedman_2layer_pruned.csv", "results_overnight/nonlinear/summary_nonlinear.csv")
 load("data/exoplanet.rda")
 
 # Load c_G coverage summary if available
@@ -307,8 +307,8 @@ save_dual("fig1_priors_and_dynamics", width = 11.8, height = 4.6, plot_fn = func
 
   # Panel B: Variational Structure Learning Schedules (legend moved cleanly to right edge!)
   t_norm  <- seq(0, 1.0, length.out = 250)
-  beta_kl <- pmin(1.0, t_norm / 0.30)
-  tau_t   <- 0.5 * (0.05 / 0.5)^t_norm
+  beta_kl <- ifelse(t_norm <= 0.105, 0.0, pmin(1.0, (t_norm - 0.105) / (0.30 - 0.105)))
+  tau_t   <- 0.40 * (0.04 / 0.40)^t_norm
 
   plot(t_norm * 100, beta_kl, type = "n",
        xlim = c(0, 102), ylim = c(0, 1.18),
@@ -326,7 +326,7 @@ save_dual("fig1_priors_and_dynamics", width = 11.8, height = 4.6, plot_fn = func
   text(65, 1.09, "Full KL + Concrete Cooling", cex = 0.86, col = COL_DARK, font = 2)
 
   points(100, 1.0,  pch = 16, cex = 1.25, col = COL_BLACK)
-  points(100, 0.05, pch = 17, cex = 1.20, col = COL_MID)
+  points(100, 0.04, pch = 17, cex = 1.20, col = COL_MID)
 
   legend("right",
          legend = c(expression(paste("KL Weight ", beta[KL](t))),
@@ -679,10 +679,11 @@ save_dual("fig4_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
   lines(t_seq, (1.0^(1/3)) * (t_seq^(2/3)), col = COL_BLACK, lwd = 2.7, lty = 1)
 
   cg_lbl <- if (!is.null(cg_real_df) && any(is.finite(cg_real_df$c_g_hat))) {
+    ok_cg <- is.finite(cg_real_df$c_g_hat)
     as.expression(bquote(paste(
-      "Grav. const. ", hat(italic(c))[G] == .(sprintf("%.4f", mean(cg_real_df$c_g_hat, na.rm = TRUE))) %+-%
-      .(sprintf("%.4f", sd(cg_real_df$c_g_hat, na.rm = TRUE))),
-      .(sprintf(" (95%% CI cov: %.0f%%)", 100 * mean(cg_real_df$cov_1_joint, na.rm = TRUE)))
+      "Grav. const. ", hat(italic(c))[G] == .(sprintf("%.4f", mean(cg_real_df$c_g_hat[ok_cg]))) %+-%
+      .(sprintf("%.4f", sd(cg_real_df$c_g_hat[ok_cg]))),
+      .(sprintf(" (cond. 95%% CI cov: %.0f%%)", 100 * mean(cg_real_df$cov_1_joint[ok_cg])))
     )))
   } else {
     expression(paste("Grav. const. ", hat(italic(c))[G] == "NA"))
@@ -744,11 +745,12 @@ save_dual("fig5_friedman_nonlinear", width = 11.4, height = 4.8, plot_fn = funct
     pat <- paste0("x", j, "([^0-9]|$)")
     sapply(regmatches(df_nl$formula, gregexpr(pat, df_nl$formula)), length)
   })
-  plot(NA, xlim = c(0.4, 10.7), ylim = c(0, max(occ_mat) * 1.15), xaxt = "n",
+  y_top_a <- max(2.2, max(occ_mat) * 1.15)
+  plot(NA, xlim = c(0.4, 10.7), ylim = c(0, y_top_a), xaxt = "n",
        xlab = expression(paste("Covariate Index (", X[1] - X[5], ": True Signals, ", X[6] - X[10], ": Noise)")),
        ylab = "Active Symbolic Terms per MPM Formula",
        main = "(a) Friedman #1: Active Term Multiplicity (M = 100)", las = 1)
-  draw_grid_h(seq(0, 35, by = 5))
+  draw_grid_h(pretty(c(0, y_top_a)))
 
   fill_nl <- c(rep(COL_SLATE, 5), rep(COL_PALE, 5))
   bord_nl <- c(rep(COL_BLACK, 5), rep(COL_MID, 5))
@@ -786,7 +788,7 @@ save_dual("fig5_friedman_nonlinear", width = 11.4, height = 4.8, plot_fn = funct
   ci_d <- mu_d + c(-1, 1) * t_cr * se_d
   ci_r <- mu_r + c(-1, 1) * t_cr * se_r
 
-  x_lim_b <- range(c(dens_pct, ci_d)) + c(-1.5, 1.5)
+  x_lim_b <- c(0, max(c(dens_pct, ci_d)) + 1.5)
   y_lim_b <- range(c(0.95, rmse_v, ci_r)) + c(-0.05, 0.20)
   plot(dens_pct, rmse_v, type = "n",
        xlim = x_lim_b, ylim = y_lim_b,
@@ -1119,7 +1121,8 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   # Panel B: Tasks 2 & 3 (Kepler) Vertically Dodged Beta GLMM R^2 Log-Odds
   par(mar = c(4.5, 8.8, 3.4, 1.4))
   d2 <- gl_kep[gl_kep$metric == "test_r2" & !gl_kep$is_ref, ]
-  d3 <- gl_real[gl_real$metric == "test_r2" & !gl_real$is_ref, ]
+  d3 <- gl_real[gl_real$metric == "test_r2" & !gl_real$is_ref &
+                gl_real$term != "Symbolic-LBBNN (Faster-KL B2)", ]
   ord_b <- d3$term[order(d3$estimate)]
   xr23 <- range(c(0, d2$ci_lo, d2$ci_hi, d3$ci_lo, d3$ci_hi), na.rm = TRUE)
   pad23 <- max(0.15, 0.08 * diff(xr23))
@@ -1134,7 +1137,8 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
 
   # Panel C: Task 4 (Friedman #1) Beta GLMM R^2 Log-Odds
   par(mar = c(4.5, 8.8, 3.4, 1.4))
-  d4 <- gl_nl[gl_nl$metric == "test_r2" & !gl_nl$is_ref & gl_nl$term != "Symbolic-LBBNN (3-Layer)", ]
+  d4 <- gl_nl[gl_nl$metric == "test_r2" & !gl_nl$is_ref &
+              !gl_nl$term %in% c("Symbolic-LBBNN (3-Layer)", "Symbolic-LBBNN (2-Layer + Pruned)"), ]
   d4 <- d4[order(d4$estimate), ]
   xr4 <- range(c(0, d4$ci_lo, d4$ci_hi), na.rm = TRUE)
   pad4 <- max(0.10, 0.08 * diff(xr4))

@@ -160,58 +160,88 @@ run_all <- function() {
   phi_full <- (m_all[valid]^(1 / 3)) * (t_all[valid]^(2 / 3))
   cg_full_emp <- sum(phi_full * a_all[valid]) / sum(phi_full^2)
 
-  real_rows <- vector("list", 100L)
-  for (s in seq_len(100L)) {
-    ckpt <- readRDS(sprintf("results_baselines/kepler_real/checkpoints/seed_%04d.rds", s))
-    row_ckpt <- if ("method" %in% names(ckpt)) ckpt[ckpt$method == "Symbolic-LBBNN", ][1, ] else ckpt[1, ]
-    exps <- parse_kepler_exponents(row_ckpt$formula)
-    if (!isTRUE(row_ckpt$structural_recovery == 1L) || !is.finite(exps["w_m"]) || !is.finite(exps["w_t"])) {
-      row_na <- make_na_cg_row(s)
-      row_na$cov_emp_nig <- 0L
-      row_na$cov_emp_joint <- 0L
-      row_na$cov_emp_hc1 <- 0L
-      row_na$c_g_log <- NA_real_
-      row_na$se_log <- NA_real_
-      row_na$cov_1_log <- 0L
-      real_rows[[s]] <- row_na
-      next
+  run_exo_cg <- function(ckpt_dir, out_csv, label) {
+    real_rows <- vector("list", 100L)
+    for (s in seq_len(100L)) {
+      ckpt <- readRDS(sprintf("%s/seed_%04d.rds", ckpt_dir, s))
+      row_ckpt <- if ("method" %in% names(ckpt)) ckpt[ckpt$method == "Symbolic-LBBNN", ][1, ] else ckpt[1, ]
+      exps <- parse_kepler_exponents(row_ckpt$formula)
+      if (!isTRUE(row_ckpt$structural_recovery == 1L) || !is.finite(exps["w_m"]) || !is.finite(exps["w_t"])) {
+        row_na <- make_na_cg_row(s)
+        row_na$cov_emp_nig <- 0L
+        row_na$cov_emp_joint <- 0L
+        row_na$cov_emp_hc1 <- 0L
+        row_na$c_g_log <- NA_real_
+        row_na$se_log <- NA_real_
+        row_na$cov_1_log <- 0L
+        real_rows[[s]] <- row_na
+        next
+      }
+      w_m <- exps["w_m"]
+      w_t <- exps["w_t"]
+      dat <- load_exoplanet_benchmark(seed = s)
+      row_s <- compute_laplace_cg_row(
+        seed = s, M_star = dat$x_train[, 1], T_orb = dat$x_train[, 2], a_obs = dat$y_train,
+        w_m = w_m, w_t = w_t, include_intercept = FALSE, ref_cg = 1.0
+      )
+      if ("c_g_hat" %in% names(row_ckpt) && is.finite(row_ckpt$c_g_hat) &&
+          "c_g_se" %in% names(row_ckpt) && is.finite(row_ckpt$c_g_se)) {
+        row_s$c_g_hat <- row_ckpt$c_g_hat
+        row_s$c_g_se <- row_ckpt$c_g_se
+        row_s$c_g_ci_low <- row_ckpt$c_g_ci_low
+        row_s$c_g_ci_high <- row_ckpt$c_g_ci_high
+        row_s$g_si_hat <- row_ckpt$g_si_hat
+        row_s$cov_1_nig <- as.integer(row_ckpt$cg_cov_1)
+      }
+      row_s$cov_emp_nig <- as.integer(row_s$c_g_ci_low <= cg_full_emp && cg_full_emp <= row_s$c_g_ci_high)
+      row_s$cov_emp_joint <- as.integer((row_s$c_g_joint - 1.96 * row_s$se_joint) <= cg_full_emp &&
+                                        cg_full_emp <= (row_s$c_g_joint + 1.96 * row_s$se_joint))
+      row_s$cov_emp_hc1 <- as.integer((row_s$c_g_hat - stats::qt(0.975, row_s$df) * row_s$se_hc1) <= cg_full_emp &&
+                                      cg_full_emp <= (row_s$c_g_hat + stats::qt(0.975, row_s$df) * row_s$se_hc1))
+      log_y <- log(pmax(dat$y_train, 1e-6))
+      log_X <- log(pmax(dat$x_train[, 1:2, drop = FALSE], 1e-6))
+      res_log <- log_y - (w_m * log_X[, 1] + w_t * log_X[, 2])
+      ln_cg <- mean(res_log)
+      se_ln_cg <- stats::sd(res_log) / sqrt(length(res_log))
+      cg_log_hat <- exp(ln_cg)
+      ci_log <- exp(ln_cg + c(-1, 1) * stats::qt(0.975, length(res_log) - 1) * se_ln_cg)
+      row_s$c_g_log <- cg_log_hat
+      row_s$se_log <- cg_log_hat * se_ln_cg
+      row_s$cov_1_log <- as.integer(ci_log[1] <= 1.0 && 1.0 <= ci_log[2])
+      real_rows[[s]] <- row_s
     }
-    w_m <- exps["w_m"]
-    w_t <- exps["w_t"]
-    dat <- load_exoplanet_benchmark(seed = s)
-    row_s <- compute_laplace_cg_row(
-      seed = s, M_star = dat$x_train[, 1], T_orb = dat$x_train[, 2], a_obs = dat$y_train,
-      w_m = w_m, w_t = w_t, include_intercept = FALSE, ref_cg = 1.0
-    )
-    if ("c_g_hat" %in% names(row_ckpt) && is.finite(row_ckpt$c_g_hat) &&
-        "c_g_se" %in% names(row_ckpt) && is.finite(row_ckpt$c_g_se)) {
-      row_s$c_g_hat <- row_ckpt$c_g_hat
-      row_s$c_g_se <- row_ckpt$c_g_se
-      row_s$c_g_ci_low <- row_ckpt$c_g_ci_low
-      row_s$c_g_ci_high <- row_ckpt$c_g_ci_high
-      row_s$g_si_hat <- row_ckpt$g_si_hat
-      row_s$cov_1_nig <- as.integer(row_ckpt$cg_cov_1)
+    real_df <- do.call(rbind, real_rows)
+    real_df$cg_full_archive <- cg_full_emp
+    utils::write.csv(real_df, out_csv, row.names = FALSE)
+
+    ok <- is.finite(real_df$c_g_hat)
+    n_rec <- sum(ok)
+    cat(sprintf("\n=== %s ===\n", label))
+    cat(sprintf("n_recovered = %d/100 | Full-archive empirical c_G = %.6f\n", n_rec, cg_full_emp))
+    cat(sprintf("c_G mean (SD) = %.6f (%.6f) | mean SE(NIG) = %.6f | mean SE(Joint) = %.6f | mean SE(HC1) = %.6f\n",
+                mean(real_df$c_g_hat, na.rm = TRUE), stats::sd(real_df$c_g_hat, na.rm = TRUE),
+                mean(real_df$c_g_se, na.rm = TRUE), mean(real_df$se_joint, na.rm = TRUE),
+                mean(real_df$se_hc1, na.rm = TRUE)))
+    cat(sprintf("Implied G (SI) = %.5e +/- %.2e m^3 kg^-1 s^-2\n",
+                mean(real_df$g_si_hat, na.rm = TRUE), stats::sd(real_df$g_si_hat, na.rm = TRUE)))
+    cat(sprintf("Unconditional (/100) cov of 1.0000: NIG=%.1f%% | Joint=%.1f%% | HC1=%.1f%% | Log=%.1f%%\n",
+                100 * mean(real_df$cov_1_nig), 100 * mean(real_df$cov_1_joint),
+                100 * mean(real_df$cov_1_hc1), 100 * mean(real_df$cov_1_log)))
+    if (n_rec > 0L) {
+      cat(sprintf("Conditional (/%d rec.) cov of 1.0000: NIG=%.1f%% | Joint=%.1f%% | HC1=%.1f%% | Log=%.1f%%\n",
+                  n_rec,
+                  100 * mean(real_df$cov_1_nig[ok]), 100 * mean(real_df$cov_1_joint[ok]),
+                  100 * mean(real_df$cov_1_hc1[ok]), 100 * mean(real_df$cov_1_log[ok])))
+      cat(sprintf("Conditional (/%d rec.) cov of full-archive c_G (%.4f): NIG=%.1f%% | Joint=%.1f%% | HC1=%.1f%%\n",
+                  n_rec, cg_full_emp,
+                  100 * mean(real_df$cov_emp_nig[ok]), 100 * mean(real_df$cov_emp_joint[ok]),
+                  100 * mean(real_df$cov_emp_hc1[ok])))
     }
-    row_s$cov_emp_nig <- as.integer(row_s$c_g_ci_low <= cg_full_emp && cg_full_emp <= row_s$c_g_ci_high)
-    row_s$cov_emp_joint <- as.integer((row_s$c_g_joint - 1.96 * row_s$se_joint) <= cg_full_emp &&
-                                      cg_full_emp <= (row_s$c_g_joint + 1.96 * row_s$se_joint))
-    row_s$cov_emp_hc1 <- as.integer((row_s$c_g_hat - stats::qt(0.975, row_s$df) * row_s$se_hc1) <= cg_full_emp &&
-                                    cg_full_emp <= (row_s$c_g_hat + stats::qt(0.975, row_s$df) * row_s$se_hc1))
-    log_y <- log(pmax(dat$y_train, 1e-6))
-    log_X <- log(pmax(dat$x_train[, 1:2, drop = FALSE], 1e-6))
-    res_log <- log_y - (w_m * log_X[, 1] + w_t * log_X[, 2])
-    ln_cg <- mean(res_log)
-    se_ln_cg <- stats::sd(res_log) / sqrt(length(res_log))
-    cg_log_hat <- exp(ln_cg)
-    ci_log <- exp(ln_cg + c(-1, 1) * stats::qt(0.975, length(res_log) - 1) * se_ln_cg)
-    row_s$c_g_log <- cg_log_hat
-    row_s$se_log <- cg_log_hat * se_ln_cg
-    row_s$cov_1_log <- as.integer(ci_log[1] <= 1.0 && 1.0 <= ci_log[2])
-    real_rows[[s]] <- row_s
+    cat(sprintf("Unconditional (/100) cov of full-archive c_G (%.4f): NIG=%.1f%% | Joint=%.1f%% | HC1=%.1f%%\n",
+                cg_full_emp, 100 * mean(real_df$cov_emp_nig),
+                100 * mean(real_df$cov_emp_joint), 100 * mean(real_df$cov_emp_hc1)))
+    invisible(real_df)
   }
-  real_df <- do.call(rbind, real_rows)
-  real_df$cg_full_archive <- cg_full_emp
-  utils::write.csv(real_df, "results_baselines/kepler_real/kepler_real_cg_coverage.csv", row.names = FALSE)
 
   cat("=== SYNTHETIC KEPLER (M=100, true c_G = 1.0000) ===\n")
   cat(sprintf("n_recovered = %d/100 | c_G mean (SD) = %.6f (%.6f) | mean SE = %.6f | 95%% NIG CI coverage = %.1f%%\n",
@@ -223,21 +253,12 @@ run_all <- function() {
   cat(sprintf("Joint Laplace CI cov = %.1f%% | HC1 CI cov = %.1f%%\n",
               100 * mean(syn_df$cov_1_joint), 100 * mean(syn_df$cov_1_hc1)))
 
-  cat("\n=== NASA EXOPLANET ARCHIVE (M=100 splits, n_train=704) ===\n")
-  cat(sprintf("n_recovered = %d/100 | Full-archive empirical c_G = %.6f\n",
-              sum(is.finite(real_df$c_g_hat)), cg_full_emp))
-  cat(sprintf("c_G mean (SD) = %.6f (%.6f) | mean SE(NIG) = %.6f | mean SE(Joint) = %.6f | mean SE(HC1) = %.6f\n",
-              mean(real_df$c_g_hat, na.rm = TRUE), stats::sd(real_df$c_g_hat, na.rm = TRUE),
-              mean(real_df$c_g_se, na.rm = TRUE), mean(real_df$se_joint, na.rm = TRUE),
-              mean(real_df$se_hc1, na.rm = TRUE)))
-  cat(sprintf("Implied G (SI) = %.5e +/- %.2e m^3 kg^-1 s^-2\n",
-              mean(real_df$g_si_hat, na.rm = TRUE), stats::sd(real_df$g_si_hat, na.rm = TRUE)))
-  cat(sprintf("Coverage of 1.0000: NIG=%.1f%% | Joint Laplace=%.1f%% | HC1=%.1f%% | Log-scale=%.1f%%\n",
-              100 * mean(real_df$cov_1_nig), 100 * mean(real_df$cov_1_joint),
-              100 * mean(real_df$cov_1_hc1), 100 * mean(real_df$cov_1_log)))
-  cat(sprintf("Coverage of full-archive c_G (%.4f): NIG=%.1f%% | Joint=%.1f%% | HC1=%.1f%%\n",
-              cg_full_emp, 100 * mean(real_df$cov_emp_nig),
-              100 * mean(real_df$cov_emp_joint), 100 * mean(real_df$cov_emp_hc1)))
+  run_exo_cg("results_baselines/kepler_real/checkpoints",
+             "results_baselines/kepler_real/kepler_real_cg_coverage.csv",
+             "NASA EXOPLANET ARCHIVE KNOB A (M=100 splits, n_train=704)")
+  run_exo_cg("results_baselines/kepler_real/checkpoints_b2_genuine",
+             "results_baselines/kepler_real/kepler_real_b2_cg_coverage.csv",
+             "NASA EXOPLANET ARCHIVE KNOB B2 (M=100 splits, n_train=704)")
 }
 
 if (sys.nframe() == 0L) {

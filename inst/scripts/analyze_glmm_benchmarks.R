@@ -478,30 +478,52 @@ for (b in benchmarks) {
   }
   df_b <- utils::read.csv(raw_path, stringsAsFactors = FALSE)
   stopifnot(nrow(df_b) > 0L)
-  df_b <- df_b[df_b$method != "Symbolic-LBBNN (3-Layer)", , drop = FALSE]
+  df_b <- df_b[!df_b$method %in% c("Symbolic-LBBNN (3-Layer)",
+                                   "Symbolic-LBBNN (2-Layer + Pruned)",
+                                   "Symbolic-LBBNN (Faster-KL B2)"), , drop = FALSE]
   df_b <- add_test_r2_column(df_b, b)
   utils::write.csv(df_b, raw_path, row.names = FALSE)
   all_raw_list[[b]] <- df_b
 
   df_b_fit <- df_b
-  f3_path <- "results_baselines/nonlinear/raw_friedman_3layer.csv"
-  if (b == "nonlinear" && file.exists(f3_path)) {
-    d_3l <- utils::read.csv(f3_path, stringsAsFactors = FALSE)
-    d_3l_mapped <- data.frame(
-      seed = d_3l$seed,
-      benchmark = "nonlinear",
-      method = "Symbolic-LBBNN (3-Layer)",
-      var_tpr = d_3l$tpr,
-      var_fpr = d_3l$fpr,
-      exact_var_recovery = d_3l$exact_var_recovery,
-      test_rmse = d_3l$test_rmse,
-      n_terms = if ("n_terms" %in% names(d_3l)) d_3l$n_terms else d_3l$active_edges,
-      formula = d_3l$formula,
-      test_r2 = d_3l$test_r2,
+  if (b == "kepler_real" && file.exists("results_baselines/kepler_real/summary_kepler_real_b2_genuine.csv")) {
+    d_b2 <- utils::read.csv("results_baselines/kepler_real/summary_kepler_real_b2_genuine.csv", stringsAsFactors = FALSE)
+    d_b2_mapped <- data.frame(
+      seed = d_b2$seed,
+      benchmark = "kepler_real",
+      method = "Symbolic-LBBNN (Faster-KL B2)",
+      structural_recovery = as.integer(d_b2$structural_recovery),
+      exact_law = as.integer(d_b2$structural_recovery == 1L & is.finite(d_b2$exp_err_snapped) & d_b2$exp_err_snapped < 1e-2),
+      exp_err = d_b2$exp_err_snapped,
+      var_tpr = d_b2$var_tpr_symbolic,
+      var_fpr = d_b2$var_fpr_symbolic,
+      test_rmse = d_b2$test_rmse_symbolic,
+      test_r2 = d_b2$test_r2_symbolic,
+      n_terms = d_b2$n_terms_symbolic,
+      formula = d_b2$formula,
       stringsAsFactors = FALSE
     )
-    d_3l_mapped <- add_test_r2_column(d_3l_mapped, "nonlinear")
-    df_b_fit <- rbind(df_b, d_3l_mapped)
+    d_b2_mapped <- add_test_r2_column(d_b2_mapped, "kepler_real")
+    df_b_fit <- rbind(df_b, d_b2_mapped)
+  }
+  f2_path <- "results_baselines/nonlinear/raw_friedman_2layer_pruned.csv"
+  if (b == "nonlinear" && file.exists(f2_path)) {
+    d_2l <- utils::read.csv(f2_path, stringsAsFactors = FALSE)
+    d_2l_mapped <- data.frame(
+      seed = d_2l$seed,
+      benchmark = "nonlinear",
+      method = "Symbolic-LBBNN (2-Layer + Pruned)",
+      var_tpr = d_2l$tpr,
+      var_fpr = d_2l$fpr,
+      exact_var_recovery = d_2l$exact_var_recovery,
+      test_rmse = d_2l$test_rmse,
+      test_r2 = d_2l$test_r2,
+      n_terms = if ("n_terms" %in% names(d_2l)) d_2l$n_terms else d_2l$active_edges,
+      formula = d_2l$formula,
+      stringsAsFactors = FALSE
+    )
+    d_2l_mapped <- add_test_r2_column(d_2l_mapped, "nonlinear")
+    df_b_fit <- rbind(df_b, d_2l_mapped)
   }
 
   df_ci <- summarize_with_ci(df_b_fit, b)
