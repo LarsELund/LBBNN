@@ -33,7 +33,7 @@
 #' Open Exoplanet Catalogue Dataset
 #' @description Excerpt from the Open Exoplanet Catalogue dataset used in the
 #' BGNLM paper (Hubin et al., 2021, JAIR) for discovering Kepler's Third Law.
-#' @format A data frame with 223 rows and 10 variables:
+#' @format A data frame with 939 rows and 10 variables:
 #' \describe{
 #'   \item{semimajoraxis}{Semi-major axis of the planetary orbit in AU}
 #'   \item{mass}{Planetary mass in Jupiter masses}

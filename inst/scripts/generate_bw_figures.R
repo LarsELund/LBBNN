@@ -454,10 +454,14 @@ save_dual("fig2_logic_regression", width = 11.4, height = 4.9, plot_fn = functio
     text(ci_e[2] + 0.004, y_hi_b * 0.76, sprintf("%.3f", mean(d_exact)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_BLACK)
   }
   if (length(d_partial) > 0L) {
-    arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
-    arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_DARK)
+    if (length(d_partial) > 1L) {
+      arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 3.2, col = COL_WHITE)
+      arrows(ci_p[1], y_hi_b * 0.70, ci_p[2], y_hi_b * 0.70, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_DARK)
+    }
     points(mean(d_partial), y_hi_b * 0.70, pch = 17, cex = 1.15, col = COL_DARK)
-    text(ci_p[2] + 0.004, y_hi_b * 0.70, sprintf("%.3f", mean(d_partial)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_DARK)
+    if (length(d_partial) > 1L || abs(mean(d_partial) - mean(d_exact)) >= 0.015) {
+      text(ci_p[2] + 0.004, y_hi_b * 0.70, sprintf("%.3f", mean(d_partial)), adj = c(0, 0.5), cex = 0.78, font = 2, col = COL_DARK)
+    }
   }
 
   leg_b_lbls <- character(0); leg_b_fill <- character(0); leg_b_dens <- numeric(0); leg_b_ang <- numeric(0)
@@ -466,7 +470,12 @@ save_dual("fig2_logic_regression", width = 11.4, height = 4.9, plot_fn = functio
     leg_b_fill <- c(leg_b_fill, "#4D4D4D"); leg_b_dens <- c(leg_b_dens, NA); leg_b_ang <- c(leg_b_ang, NA)
   }
   if (length(d_partial) > 0L) {
-    leg_b_lbls <- c(leg_b_lbls, sprintf("Partial / Sub (%.0f%%, RMSE = %.3f [%.3f, %.3f])", pct_partial, mean(d_partial), ci_p[1], ci_p[2]))
+    part_lbl <- if (length(d_partial) == 1L) {
+      sprintf("Partial / Sub (%.0f%%, n = 1, RMSE = %.3f)", pct_partial, d_partial[1])
+    } else {
+      sprintf("Partial / Sub (%.0f%%, RMSE = %.3f [%.3f, %.3f])", pct_partial, mean(d_partial), ci_p[1], ci_p[2])
+    }
+    leg_b_lbls <- c(leg_b_lbls, part_lbl)
     leg_b_fill <- c(leg_b_fill, COL_LIGHT); leg_b_dens <- c(leg_b_dens, 26); leg_b_ang <- c(leg_b_ang, 45)
   }
   legend("topright",
@@ -499,7 +508,7 @@ save_dual("fig3_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
   bord_a <- rep(c(COL_DARK, COL_BLACK), 3)
 
   plot(NA, xlim = c(0.4, 7.6), ylim = c(-6.4, 0.8), xaxt = "n", yaxt = "n",
-       xlab = "", ylab = expression(paste(L[1], " Exponent Error ", "|", w[M["*"]] - 1/3, "| + |", w[T] - 2/3, "|")),
+       xlab = "", ylab = expression(paste(L[1], " Exponent Error ", "||", hat(w) - w^"*", "||"[1])),
        main = "(a) Post-Training Exponent Recovery (M = 100)")
   draw_grid_h(c(-6, -4, -3, -2, -1, 0))
   boxplot(series_list, at = at_pos, boxwex = 0.55,
@@ -1119,7 +1128,7 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   )
 
   # Panel B: Tasks 2 & 3 (Kepler) Vertically Dodged Beta GLMM R^2 Log-Odds
-  par(mar = c(4.5, 8.8, 3.4, 1.4))
+  par(mar = c(4.5, 9.8, 3.4, 1.4))
   d2 <- gl_kep[gl_kep$metric == "test_r2" & !gl_kep$is_ref, ]
   d3 <- gl_real[gl_real$metric == "test_r2" & !gl_real$is_ref &
                 gl_real$term != "Symbolic-LBBNN (Faster-KL B2)", ]
@@ -1136,7 +1145,7 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   )
 
   # Panel C: Task 4 (Friedman #1) Beta GLMM R^2 Log-Odds
-  par(mar = c(4.5, 8.8, 3.4, 1.4))
+  par(mar = c(4.5, 9.8, 3.4, 1.4))
   d4 <- gl_nl[gl_nl$metric == "test_r2" & !gl_nl$is_ref &
               !gl_nl$term %in% c("Symbolic-LBBNN (3-Layer)", "Symbolic-LBBNN (2-Layer + Pruned)"), ]
   d4 <- d4[order(d4$estimate), ]
@@ -1150,7 +1159,7 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   )
 
   # Panel D: Balanced Joint Cross-Benchmark Hierarchical GLMM (Beta R^2 + Binomial Exact Goal)
-  par(mar = c(4.5, 8.8, 4.3, 1.4))
+  par(mar = c(4.5, 9.8, 5.0, 1.4))
   dj_src <- if (!is.null(gl_joint_cont)) gl_joint else gl_joint
   dj_r2   <- dj_src[dj_src$metric == "test_r2" & !dj_src$is_ref, ]
   dj_goal <- dj_src[dj_src$metric == "exact_goal" & !dj_src$is_ref, ]
@@ -1166,7 +1175,7 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
                     dj_goal$ci_lo / lo_scale, dj_goal$ci_hi / lo_scale), na.rm = TRUE)
   pad_d <- 0.08 * diff(xr_bot)
   xr_bot <- c(xr_bot[1] - pad_d, xr_bot[2] + pad_d)
-  plot(NA, xlim = xr_bot, ylim = c(0.4, k_d + 1.45), yaxt = "n",
+  plot(NA, xlim = xr_bot, ylim = c(0.45, k_d + 1.70), yaxt = "n",
        xlab = expression(paste("Joint Beta ", italic(R)^2, " Log-Odds ", Delta*hat(eta)[m], " (95% CI, filled circles)")),
        ylab = "", main = "", las = 1)
   draw_grid_v(pretty(xr_bot))
@@ -1176,9 +1185,9 @@ save_dual("fig7_glmm_contrasts", width = 12.6, height = 8.6, plot_fn = function(
   top_ticks <- pretty(xr_bot * lo_scale)
   axis(3, at = top_ticks / lo_scale, labels = top_ticks, cex.axis = 0.80, mgp = c(1.6, 0.38, 0))
   mtext(expression(paste("Exact Goal Discovery Log-Odds ", Delta*hat(eta)[m], " (open squares, top axis)")),
-        side = 3, line = 1.35, cex = 0.72, col = COL_DARK)
+        side = 3, line = 1.45, cex = 0.72, col = COL_DARK)
   n_tasks_lbl <- ifelse(is.null(gl_joint_cont), "4 Tasks", "5 Tasks")
-  title(main = sprintf("(d) Balanced Joint GLMM (%s x 100 Seeds)", n_tasks_lbl), line = 2.90, cex.main = 1.03)
+  title(main = sprintf("(d) Balanced Joint GLMM (%s x 100 Seeds)", n_tasks_lbl), line = 3.45, cex.main = 1.03)
 
   for (j in seq_len(k_d)) {
     r1 <- dj_r2[dj_r2$term == lbl_d[j], ]

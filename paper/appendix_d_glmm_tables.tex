@@ -1,7 +1,7 @@
 \section{Complete Generalized Linear Mixed-Effects Regression Tables}
 \label{app:glmm_full}
 
-This appendix reports the complete \texttt{glmmTMB} fixed-effect estimates ($\hat{\beta}_0$ for \texttt{Symbolic-LBBNN} as reference, contrast $\hat{\beta}_m$ with $95\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\hat{\beta}_m}$ representing multiplicative mean ratios for \texttt{Gamma}/\texttt{NegBinom}/\texttt{Poisson} and odds ratios for \texttt{Binomial}/\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\hat{\sigma}_{\text{seed}}$) across every metric and all five benchmarks in Tables~\ref{tab:glmm_app_logic}--\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \mathrm{SSE}/\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\min(\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion.
+This appendix reports the complete \texttt{glmmTMB} fixed-effect estimates ($\hat{\beta}_0$ for \texttt{Symbolic-LBBNN} as reference, contrast $\hat{\beta}_m$ with $95\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\hat{\beta}_m}$ representing multiplicative mean ratios for \texttt{Gamma}/\texttt{NegBinom}/\texttt{Poisson} and odds ratios for \texttt{Binomial}/\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\hat{\sigma}_{\text{seed}}$) across every metric and all five benchmarks in Tables~\ref{tab:glmm_app_logic}--\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \mathrm{SSE}/\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\min(\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion; exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\texttt{RandomForest} and \texttt{ReLU-LBBNN}).
 
 \begin{table}[htbp]
 \centering
@@ -62,11 +62,10 @@ Out-of-Sample $R^2$ (\texttt{Beta}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+2
  & \texttt{RandomForest} & $-1.039$ [$-1.064, -1.014$] & 0.354 & $-80.20$ & $<.001^{***}$ &  \\
  & \texttt{ReLU-LBBNN} & $-1.067$ [$-1.093, -1.042$] & 0.344 & $-82.59$ & $<.001^{***}$ &  \\
 \midrule
-Active Terms (\texttt{Poisson}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+1.102$ [$+0.989, +1.215$] & Ref & $+19.12$ & --- & 0.000 \\
- & \texttt{FBMS-BLR} & $+0.233$ [$+0.082, +0.384$] & $1.262\times$ & $+3.02$ & $0.003^{**}$ &  \\
- & \texttt{Lasso-Interactions} & $+1.073$ [$+0.942, +1.204$] & $2.924\times$ & $+16.07$ & $<.001^{***}$ &  \\
- & \texttt{LogicReg} & $-0.003$ [$-0.163, +0.157$] & $0.997\times$ & $-0.04$ & $0.967^{\text{ns}}$ &  \\
- & \texttt{ReLU-LBBNN} & $+1.874$ [$+1.752, +1.995$] & $6.512\times$ & $+30.26$ & $<.001^{***}$ &  \\
+Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+1.102$ [$+0.988, +1.215$] & Ref & $+19.03$ & --- & 0.000 \\
+ & \texttt{FBMS-BLR} & $+0.233$ [$+0.081, +0.385$] & $1.262\times$ & $+3.01$ & $0.003^{**}$ &  \\
+ & \texttt{Lasso-Interactions} & $+1.073$ [$+0.941, +1.204$] & $2.924\times$ & $+16.01$ & $<.001^{***}$ &  \\
+ & \texttt{LogicReg} & $-0.003$ [$-0.164, +0.157$] & $0.997\times$ & $-0.04$ & $0.968^{\text{ns}}$ &  \\
 \bottomrule
 \end{tabular}%
 }
@@ -89,7 +88,7 @@ Support Recovery (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+
  & \texttt{Lasso} & $-1.220$ [$-3.579, +1.139$] & 0.295 & $-1.01$ & $0.311^{\text{ns}}$ &  \\
  & \texttt{MARS} & $+0.000$ [$-2.874, +2.874$] & 1.000 & $+0.00$ & $1.000^{\text{ns}}$ &  \\
  & \texttt{RandomForest} & $+0.000$ [$-2.874, +2.874$] & 1.000 & $+0.00$ & $1.000^{\text{ns}}$ &  \\
- & \texttt{ReLU-LBBNN} & $-9.702$ [$-12.576, -6.828$] & $<.001$ & $-6.62$ & $<.001^{***}$ &  \\
+ & \texttt{ReLU-LBBNN} & $-2.459$ [$-4.609, -0.310$] & 0.085 & $-2.24$ & $0.025^{*}$ &  \\
  & \texttt{SR-Operon} & $-2.691$ [$-4.822, -0.561$] & 0.068 & $-2.48$ & $0.013^{*}$ &  \\
  & \texttt{SR-PySR} & $+0.000$ [$-2.874, +2.874$] & 1.000 & $+0.00$ & $1.000^{\text{ns}}$ &  \\
 \midrule
@@ -128,12 +127,11 @@ Variable FPR (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $-6.62
  & \texttt{SR-Operon} & $+2.571$ [$+0.718, +4.425$] & 13.081 & $+2.72$ & $0.007^{**}$ &  \\
  & \texttt{SR-PySR} & $+0.000$ [$-2.511, +2.511$] & 1.000 & $+0.00$ & $1.000^{\text{ns}}$ &  \\
 \midrule
-Active Terms (\texttt{Poisson}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+0.000$ [$-0.196, +0.196$] & Ref & $+0.00$ & --- & 0.000 \\
- & \texttt{FBMS-BGNLM} & $-0.000$ [$-0.277, +0.277$] & $1.000\times$ & $-0.00$ & $1.000^{\text{ns}}$ &  \\
+Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $-0.000$ [$-0.196, +0.196$] & Ref & $-0.00$ & --- & 0.000 \\
+ & \texttt{FBMS-BGNLM} & $+0.000$ [$-0.277, +0.277$] & $1.000\times$ & $+0.00$ & $1.000^{\text{ns}}$ &  \\
  & \texttt{GAM} & $+2.255$ [$+2.049, +2.462$] & $9.540\times$ & $+21.46$ & $<.001^{***}$ &  \\
  & \texttt{Lasso} & $+0.703$ [$+0.463, +0.943$] & $2.020\times$ & $+5.75$ & $<.001^{***}$ &  \\
- & \texttt{MARS} & $+2.132$ [$+1.924, +2.339$] & $8.430\times$ & $+20.16$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $+0.673$ [$+0.432, +0.914$] & $1.960\times$ & $+5.48$ & $<.001^{***}$ &  \\
+ & \texttt{MARS} & $+2.132$ [$+1.924, +2.339$] & $8.430\times$ & $+20.15$ & $<.001^{***}$ &  \\
  & \texttt{SR-Operon} & $+1.409$ [$+1.190, +1.627$] & $4.090\times$ & $+12.63$ & $<.001^{***}$ &  \\
  & \texttt{SR-PySR} & $-0.000$ [$-0.277, +0.277$] & $1.000\times$ & $-0.00$ & $1.000^{\text{ns}}$ &  \\
 \midrule
@@ -194,11 +192,11 @@ Exact Rational Law (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & 
  & \texttt{SR-PySR} & $+1.369$ [$+0.720, +2.017$] & 3.930 & $+4.14$ & $<.001^{***}$ &  \\
  & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $+0.738$ [$+0.152, +1.323$] & 2.091 & $+2.47$ & $0.014^{*}$ &  \\
 \midrule
-$L_1$ Exponent Error (\texttt{Gamma}, log) & \texttt{Symbolic-LBBNN} (Ref) & $-0.755$ [$-1.141, -0.369$] & Ref & $-3.84$ & --- & 0.469 \\
- & \texttt{FBMS-BGNLM} & $-0.824$ [$-1.612, -0.035$] & $0.439\times$ & $-2.05$ & $0.041^{*}$ &  \\
- & \texttt{SR-Operon} & $+2.130$ [$+1.193, +3.068$] & $8.419\times$ & $+4.45$ & $<.001^{***}$ &  \\
- & \texttt{SR-PySR} & $-3.146$ [$-4.080, -2.213$] & $0.043\times$ & $-6.61$ & $<.001^{***}$ &  \\
- & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $-0.515$ [$-1.074, +0.044$] & $0.598\times$ & $-1.81$ & $0.071^{\text{ns}}$ &  \\
+$L_1$ Exponent Error (\texttt{Gamma}, log) & \texttt{Symbolic-LBBNN} (Ref) & $-4.093$ [$-4.431, -3.756$] & Ref & $-23.78$ & --- & 1.036 \\
+ & \texttt{FBMS-BGNLM} & $+2.840$ [$+2.029, +3.651$] & $17.117\times$ & $+6.86$ & $<.001^{***}$ &  \\
+ & \texttt{SR-Operon} & $+5.144$ [$+4.384, +5.905$] & $171.441\times$ & $+13.25$ & $<.001^{***}$ &  \\
+ & \texttt{SR-PySR} & $-0.134$ [$-0.881, +0.612$] & $0.874\times$ & $-0.35$ & $0.724^{\text{ns}}$ &  \\
+ & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $+1.713$ [$+1.142, +2.283$] & $5.545\times$ & $+5.88$ & $<.001^{***}$ &  \\
 \midrule
 Variable TPR (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+5.434$ [$+3.499, +7.369$] & Ref & $+5.50$ & --- & 0.000 \\
  & \texttt{FBMS-BGNLM} & $-2.720$ [$-4.738, -0.703$] & 0.066 & $-2.64$ & $0.008^{**}$ &  \\
@@ -222,15 +220,14 @@ Variable FPR (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $-2.11
  & \texttt{SR-PySR} & $-3.623$ [$-5.008, -2.237$] & 0.027 & $-5.12$ & $<.001^{***}$ &  \\
  & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $-0.249$ [$-0.634, +0.136$] & 0.780 & $-1.27$ & $0.205^{\text{ns}}$ &  \\
 \midrule
-Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+0.270$ [$+0.094, +0.446$] & Ref & $+3.01$ & --- & 0.000 \\
- & \texttt{FBMS-BGNLM} & $+0.162$ [$-0.078, +0.401$] & $1.176\times$ & $+1.33$ & $0.185^{\text{ns}}$ &  \\
- & \texttt{GAM} & $+2.476$ [$+2.289, +2.662$] & $11.893\times$ & $+26.02$ & $<.001^{***}$ &  \\
- & \texttt{Lasso} & $-0.157$ [$-0.415, +0.101$] & $0.855\times$ & $-1.19$ & $0.234^{\text{ns}}$ &  \\
- & \texttt{MARS} & $+1.070$ [$+0.864, +1.276$] & $2.916\times$ & $+10.19$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $+3.238$ [$+3.055, +3.421$] & $25.489\times$ & $+34.70$ & $<.001^{***}$ &  \\
- & \texttt{SR-Operon} & $+1.104$ [$+0.899, +1.309$] & $3.015\times$ & $+10.55$ & $<.001^{***}$ &  \\
- & \texttt{SR-PySR} & $-0.221$ [$-0.484, +0.041$] & $0.802\times$ & $-1.65$ & $0.099^{\text{ns}}$ &  \\
- & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $+0.135$ [$-0.105, +0.376$] & $1.145\times$ & $+1.10$ & $0.270^{\text{ns}}$ &  \\
+Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+0.270$ [$+0.099, +0.441$] & Ref & $+3.09$ & --- & 0.000 \\
+ & \texttt{FBMS-BGNLM} & $+0.162$ [$-0.071, +0.395$] & $1.176\times$ & $+1.36$ & $0.174^{\text{ns}}$ &  \\
+ & \texttt{GAM} & $+2.476$ [$+2.298, +2.654$] & $11.893\times$ & $+27.22$ & $<.001^{***}$ &  \\
+ & \texttt{Lasso} & $-0.157$ [$-0.409, +0.096$] & $0.855\times$ & $-1.22$ & $0.223^{\text{ns}}$ &  \\
+ & \texttt{MARS} & $+1.070$ [$+0.872, +1.269$] & $2.916\times$ & $+10.57$ & $<.001^{***}$ &  \\
+ & \texttt{SR-Operon} & $+1.104$ [$+0.906, +1.301$] & $3.015\times$ & $+10.95$ & $<.001^{***}$ &  \\
+ & \texttt{SR-PySR} & $-0.221$ [$-0.478, +0.035$] & $0.802\times$ & $-1.69$ & $0.091^{\text{ns}}$ &  \\
+ & \texttt{Symbolic-LBBNN (Faster-KL B2)} & $+0.135$ [$-0.099, +0.370$] & $1.145\times$ & $+1.13$ & $0.257^{\text{ns}}$ &  \\
 \midrule
 Test RMSE (\texttt{Gamma}, log) & \texttt{Symbolic-LBBNN} (Ref) & $-3.982$ [$-4.046, -3.918$] & Ref & $-122.69$ & --- & 0.132 \\
  & \texttt{FBMS-BGNLM} & $+1.161$ [$+0.956, +1.367$] & $3.195\times$ & $+11.09$ & $<.001^{***}$ &  \\
@@ -302,37 +299,36 @@ Exact Variable Recovery (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Re
  & \texttt{SR-PySR} & $-7.248$ [$-8.823, -5.672$] & $<.001$ & $-9.02$ & $<.001^{***}$ &  \\
  & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $+1.978$ [$-0.183, +4.139$] & 7.229 & $+1.79$ & $0.073^{\text{ns}}$ &  \\
 \midrule
-Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+1.402$ [$+1.303, +1.502$] & Ref & $+27.61$ & --- & 0.052 \\
- & \texttt{FBMS-BGNLM} & $+0.096$ [$-0.041, +0.233$] & $1.101\times$ & $+1.37$ & $0.169^{\text{ns}}$ &  \\
- & \texttt{GAM} & $+1.346$ [$+1.233, +1.458$] & $3.841\times$ & $+23.47$ & $<.001^{***}$ &  \\
- & \texttt{Lasso} & $+0.122$ [$-0.014, +0.259$] & $1.130\times$ & $+1.76$ & $0.078^{\text{ns}}$ &  \\
- & \texttt{MARS} & $+1.532$ [$+1.421, +1.642$] & $4.626\times$ & $+27.17$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $+3.656$ [$+3.554, +3.758$] & $38.699\times$ & $+70.21$ & $<.001^{***}$ &  \\
- & \texttt{SR-Operon} & $+0.550$ [$+0.425, +0.675$] & $1.733\times$ & $+8.62$ & $<.001^{***}$ &  \\
- & \texttt{SR-PySR} & $+0.247$ [$+0.114, +0.379$] & $1.280\times$ & $+3.65$ & $<.001^{***}$ &  \\
- & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $+0.442$ [$+0.314, +0.569$] & $1.555\times$ & $+6.79$ & $<.001^{***}$ &  \\
+Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+1.399$ [$+1.294, +1.503$] & Ref & $+26.18$ & --- & 0.109 \\
+ & \texttt{FBMS-BGNLM} & $+0.096$ [$-0.046, +0.238$] & $1.101\times$ & $+1.33$ & $0.184^{\text{ns}}$ &  \\
+ & \texttt{GAM} & $+1.348$ [$+1.230, +1.466$] & $3.849\times$ & $+22.32$ & $<.001^{***}$ &  \\
+ & \texttt{Lasso} & $+0.123$ [$-0.019, +0.264$] & $1.130\times$ & $+1.70$ & $0.089^{\text{ns}}$ &  \\
+ & \texttt{MARS} & $+1.534$ [$+1.418, +1.651$] & $4.639\times$ & $+25.79$ & $<.001^{***}$ &  \\
+ & \texttt{SR-Operon} & $+0.533$ [$+0.402, +0.663$] & $1.703\times$ & $+7.98$ & $<.001^{***}$ &  \\
+ & \texttt{SR-PySR} & $+0.246$ [$+0.108, +0.384$] & $1.279\times$ & $+3.51$ & $<.001^{***}$ &  \\
+ & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $+0.442$ [$+0.309, +0.575$] & $1.556\times$ & $+6.52$ & $<.001^{***}$ &  \\
 \midrule
-Test RMSE (\texttt{Gamma}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+0.078$ [$+0.049, +0.107$] & Ref & $+5.34$ & --- & 0.027 \\
- & \texttt{FBMS-BGNLM} & $-0.066$ [$-0.095, -0.038$] & $0.936\times$ & $-4.53$ & $<.001^{***}$ &  \\
- & \texttt{GAM} & $+0.418$ [$+0.388, +0.447$] & $1.518\times$ & $+28.00$ & $<.001^{***}$ &  \\
- & \texttt{Lasso} & $+0.873$ [$+0.844, +0.903$] & $2.395\times$ & $+58.32$ & $<.001^{***}$ &  \\
- & \texttt{MARS} & $+0.019$ [$-0.009, +0.048$] & $1.020\times$ & $+1.32$ & $0.186^{\text{ns}}$ &  \\
- & \texttt{RandomForest} & $+0.700$ [$+0.671, +0.729$] & $2.014\times$ & $+46.91$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $+1.012$ [$+0.976, +1.047$] & $2.750\times$ & $+56.08$ & $<.001^{***}$ &  \\
- & \texttt{SR-Operon} & $+0.736$ [$+0.701, +0.771$] & $2.088\times$ & $+41.04$ & $<.001^{***}$ &  \\
- & \texttt{SR-PySR} & $+0.906$ [$+0.872, +0.941$] & $2.476\times$ & $+51.70$ & $<.001^{***}$ &  \\
- & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $-0.007$ [$-0.038, +0.023$] & $0.993\times$ & $-0.48$ & $0.634^{\text{ns}}$ &  \\
+Test RMSE (\texttt{Gamma}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+0.078$ [$+0.050, +0.107$] & Ref & $+5.37$ & --- & 0.027 \\
+ & \texttt{FBMS-BGNLM} & $-0.067$ [$-0.095, -0.038$] & $0.936\times$ & $-4.56$ & $<.001^{***}$ &  \\
+ & \texttt{GAM} & $+0.417$ [$+0.388, +0.447$] & $1.518\times$ & $+28.03$ & $<.001^{***}$ &  \\
+ & \texttt{Lasso} & $+0.873$ [$+0.844, +0.902$] & $2.394\times$ & $+58.39$ & $<.001^{***}$ &  \\
+ & \texttt{MARS} & $+0.019$ [$-0.010, +0.048$] & $1.019\times$ & $+1.31$ & $0.191^{\text{ns}}$ &  \\
+ & \texttt{RandomForest} & $+0.700$ [$+0.670, +0.729$] & $2.013\times$ & $+46.97$ & $<.001^{***}$ &  \\
+ & \texttt{ReLU-LBBNN} & $+1.011$ [$+0.976, +1.047$] & $2.750\times$ & $+56.12$ & $<.001^{***}$ &  \\
+ & \texttt{SR-Operon} & $+0.736$ [$+0.701, +0.771$] & $2.087\times$ & $+41.07$ & $<.001^{***}$ &  \\
+ & \texttt{SR-PySR} & $+0.906$ [$+0.872, +0.941$] & $2.475\times$ & $+51.74$ & $<.001^{***}$ &  \\
+ & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $-0.008$ [$-0.038, +0.023$] & $0.992\times$ & $-0.49$ & $0.622^{\text{ns}}$ &  \\
 \midrule
-Out-of-Sample $R^2$ (\texttt{Beta}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+2.854$ [$+2.789, +2.919$] & Ref & $+85.72$ & --- & 0.079 \\
- & \texttt{FBMS-BGNLM} & $+0.167$ [$+0.103, +0.232$] & 1.182 & $+5.09$ & $<.001^{***}$ &  \\
- & \texttt{GAM} & $-0.886$ [$-0.952, -0.820$] & 0.412 & $-26.30$ & $<.001^{***}$ &  \\
- & \texttt{Lasso} & $-2.028$ [$-2.095, -1.960$] & 0.132 & $-58.97$ & $<.001^{***}$ &  \\
- & \texttt{MARS} & $-0.014$ [$-0.078, +0.051$] & 0.986 & $-0.42$ & $0.678^{\text{ns}}$ &  \\
- & \texttt{RandomForest} & $-1.558$ [$-1.624, -1.492$] & 0.211 & $-46.11$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $-2.491$ [$-2.593, -2.389$] & 0.083 & $-47.77$ & $<.001^{***}$ &  \\
- & \texttt{SR-Operon} & $-1.667$ [$-1.750, -1.584$] & 0.189 & $-39.42$ & $<.001^{***}$ &  \\
- & \texttt{SR-PySR} & $-2.138$ [$-2.222, -2.053$] & 0.118 & $-49.39$ & $<.001^{***}$ &  \\
- & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $+0.039$ [$-0.029, +0.108$] & 1.040 & $+1.12$ & $0.262^{\text{ns}}$ &  \\
+Out-of-Sample $R^2$ (\texttt{Beta}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+2.854$ [$+2.789, +2.919$] & Ref & $+85.85$ & --- & 0.079 \\
+ & \texttt{FBMS-BGNLM} & $+0.168$ [$+0.103, +0.232$] & 1.183 & $+5.11$ & $<.001^{***}$ &  \\
+ & \texttt{GAM} & $-0.886$ [$-0.952, -0.820$] & 0.412 & $-26.33$ & $<.001^{***}$ &  \\
+ & \texttt{Lasso} & $-2.027$ [$-2.094, -1.960$] & 0.132 & $-59.05$ & $<.001^{***}$ &  \\
+ & \texttt{MARS} & $-0.013$ [$-0.078, +0.051$] & 0.987 & $-0.40$ & $0.687^{\text{ns}}$ &  \\
+ & \texttt{RandomForest} & $-1.558$ [$-1.624, -1.492$] & 0.211 & $-46.17$ & $<.001^{***}$ &  \\
+ & \texttt{ReLU-LBBNN} & $-2.491$ [$-2.593, -2.389$] & 0.083 & $-47.79$ & $<.001^{***}$ &  \\
+ & \texttt{SR-Operon} & $-1.667$ [$-1.749, -1.584$] & 0.189 & $-39.45$ & $<.001^{***}$ &  \\
+ & \texttt{SR-PySR} & $-2.137$ [$-2.222, -2.052$] & 0.118 & $-49.43$ & $<.001^{***}$ &  \\
+ & \texttt{Symbolic-LBBNN (2-Layer + Pruned)} & $+0.040$ [$-0.029, +0.108$] & 1.040 & $+1.13$ & $0.256^{\text{ns}}$ &  \\
 \bottomrule
 \end{tabular}%
 }
@@ -389,12 +385,11 @@ Variable FPR (\texttt{Binomial}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $-6.90
  & \texttt{SR-Operon} & $+6.011$ [$+4.263, +7.759$] & 407.887 & $+6.74$ & $<.001^{***}$ &  \\
  & \texttt{SR-PySR} & $+0.000$ [$-2.465, +2.465$] & 1.000 & $+0.00$ & $1.000^{\text{ns}}$ &  \\
 \midrule
-Active Terms (\texttt{Poisson}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+2.071$ [$+2.001, +2.140$] & Ref & $+58.31$ & --- & 0.000 \\
+Active Terms (\texttt{NegBinom}, log) & \texttt{Symbolic-LBBNN} (Ref) & $+2.071$ [$+2.001, +2.140$] & Ref & $+58.31$ & --- & 0.000 \\
  & \texttt{FBMS-BGNLM} & $-0.125$ [$-0.226, -0.023$] & $0.883\times$ & $-2.41$ & $0.016^{*}$ &  \\
  & \texttt{GAM} & $+0.643$ [$+0.557, +0.729$] & $1.903\times$ & $+14.67$ & $<.001^{***}$ &  \\
  & \texttt{Lasso} & $-0.256$ [$-0.361, -0.150$] & $0.774\times$ & $-4.76$ & $<.001^{***}$ &  \\
  & \texttt{MARS} & $+1.029$ [$+0.948, +1.111$] & $2.799\times$ & $+24.88$ & $<.001^{***}$ &  \\
- & \texttt{ReLU-LBBNN} & $+2.820$ [$+2.749, +2.892$] & $16.781\times$ & $+77.15$ & $<.001^{***}$ &  \\
  & \texttt{SR-Operon} & $+0.583$ [$+0.496, +0.670$] & $1.792\times$ & $+13.16$ & $<.001^{***}$ &  \\
  & \texttt{SR-PySR} & $-0.122$ [$-0.223, -0.020$] & $0.885\times$ & $-2.35$ & $0.019^{*}$ &  \\
 \midrule

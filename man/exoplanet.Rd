@@ -5,7 +5,7 @@
 \alias{exoplanet}
 \title{Open Exoplanet Catalogue Dataset}
 \format{
-A data frame with 223 rows and 10 variables:
+A data frame with 939 rows and 10 variables:
 \describe{
 \item{semimajoraxis}{Semi-major axis of the planetary orbit in AU}
 \item{mass}{Planetary mass in Jupiter masses}

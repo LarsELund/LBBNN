@@ -324,7 +324,7 @@ fit_single_metric_glmm <- function(df_bench, bench, m_col, ref_method = "Symboli
 
   # 4. Count metrics (n_terms) -> Negative Binomial nbinom2(log), Poisson(log) limit fallback
   if (m_col == "n_terms") {
-    sub_df <- sub_df[!is.na(sub_df$n_terms) & is.finite(sub_df$n_terms) & sub_df$method != "RandomForest", , drop = FALSE]
+    sub_df <- sub_df[!is.na(sub_df$n_terms) & is.finite(sub_df$n_terms) & !sub_df$method %in% c("RandomForest", "ReLU-LBBNN"), , drop = FALSE]
     if (nrow(sub_df) == 0L || !(ref_method %in% sub_df$method)) return(NULL)
     sub_df$method <- stats::relevel(droplevels(factor(sub_df$method)), ref = ref_method)
     sub_df$y_cnt <- pmax(1L, as.integer(round(sub_df$n_terms)))
@@ -791,7 +791,7 @@ write_appendix_d_tex <- function(glmm_list, out_tex = "paper/appendix_d_glmm_tab
     "\\section{Complete Generalized Linear Mixed-Effects Regression Tables}",
     "\\label{app:glmm_full}",
     "",
-    "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for \\texttt{Symbolic-LBBNN} as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all five benchmarks in Tables~\\ref{tab:glmm_app_logic}--\\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \\mathrm{SSE}/\\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\\min(\\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion.",
+    "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for \\texttt{Symbolic-LBBNN} as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all five benchmarks in Tables~\\ref{tab:glmm_app_logic}--\\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \\mathrm{SSE}/\\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\\min(\\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion; exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \\texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\\texttt{RandomForest} and \\texttt{ReLU-LBBNN}).",
     ""
   )
 

@@ -175,16 +175,16 @@ run_single_kepler_seed <- function(seed = 1,
   clog_rows <- which(l1$act_vec == "clog")
   exp_rows <- which(l2$act_vec == "exp")
   c1 <- clog_rows[1]; c2 <- clog_rows[2]
+  other_clog_cols <- setdiff(clog_rows, c(c1, c2))
   active_exp_rows <- intersect(exp_rows, which(out_act[1, seq_len(d2)] > 0.5))
   exact_exp_hits <- active_exp_rows[vapply(active_exp_rows, function(r) {
     l2_act[r, c1] && l2_act[r, c2] && sum(l2_act[r, -c(c1, c2)]) == 0L
   }, logical(1))]
   co_included <- identical(v_sym, c(1L, 2L)) && length(exact_exp_hits) >= 1L
 
-  r_active <- if (length(exact_exp_hits) > 0L) {
-    exact_exp_hits[1]
-  } else if (length(active_exp_rows) > 0L) {
-    active_exp_rows[1]
+  out_w_abs <- abs(as.numeric(as.matrix(model$out_layer$weight_mean$detach()$cpu())[1, seq_len(d2)]))
+  r_active <- if (length(active_exp_rows) > 0L) {
+    active_exp_rows[which.max(out_w_abs[active_exp_rows])]
   } else {
     raw_a2 <- model$raw_state$layers[[2]]$alpha
     exp_rows[which.max(raw_a2[exp_rows, c1] + raw_a2[exp_rows, c2])]
@@ -195,13 +195,18 @@ run_single_kepler_seed <- function(seed = 1,
   w_deb_1 <- model$debiased_state$layers[[2]]$weight_mean[r_active, c1]
   w_deb_2 <- model$debiased_state$layers[[2]]$weight_mean[r_active, c2]
   w_snap_mat <- as.matrix(l2$weight_mean$detach()$cpu())
-  w_snap_1 <- w_snap_mat[r_active, c1]
-  w_snap_2 <- w_snap_mat[r_active, c2]
+  w_snap_1 <- if (l2_act[r_active, c1]) w_snap_mat[r_active, c1] else 0.0
+  w_snap_2 <- if (l2_act[r_active, c2]) w_snap_mat[r_active, c2] else 0.0
 
   err_raw <- abs(w_raw_1 - 1 / 3) + abs(w_raw_2 - 2 / 3)
   err_debiased <- abs(w_deb_1 - 1 / 3) + abs(w_deb_2 - 2 / 3)
-  err_snapped <- if (co_included) {
-    abs(w_snap_1 - 1 / 3) + abs(w_snap_2 - 2 / 3)
+  err_snapped <- if (length(active_exp_rows) > 0L) {
+    w_snap_other <- if (length(other_clog_cols) > 0L) {
+      ifelse(l2_act[r_active, other_clog_cols], w_snap_mat[r_active, other_clog_cols], 0.0)
+    } else {
+      numeric(0)
+    }
+    abs(w_snap_1 - 1 / 3) + abs(w_snap_2 - 2 / 3) + sum(abs(w_snap_other))
   } else {
     1.0
   }

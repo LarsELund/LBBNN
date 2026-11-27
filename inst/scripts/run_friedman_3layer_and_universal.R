@@ -20,8 +20,10 @@ run_psock_map <- function(items, worker_fn, cores = n_cores) {
   cl <- parallel::makePSOCKcluster(cores)
   on.exit(parallel::stopCluster(cl), add = TRUE)
   parallel::clusterEvalQ(cl, {
+    Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1")
     suppressPackageStartupMessages(pkgload::load_all(".", quiet = TRUE))
     torch::torch_set_num_threads(1L)
+    try(torch::torch_set_num_interop_threads(1L), silent = TRUE)
     source("inst/benchmarks/bench_logic.R")
     source("inst/benchmarks/bench_kepler.R")
     source("inst/benchmarks/bench_nonlinear.R")
@@ -66,8 +68,8 @@ run_friedman_variant <- function(arch = c("2layer", "2layer_pruned", "3layer"), 
   raw_df
 }
 
-run_universal_bank_check <- function(seeds = 1:10) {
-  message(sprintf("Running Universal Activation Bank Verification across %d seeds x 5 tasks...", length(seeds)))
+run_universal_bank_check <- function(seeds = 1:10, cores = n_cores) {
+  message(sprintf("Running Universal Activation Bank Verification across %d seeds x 5 tasks (%d workers)...", length(seeds), cores))
   # 1. Binary Logic Regression with continuous + logic operators active in Layer 1
   # 2. Continuous tasks (Kepler, NASA Exoplanets, Friedman, 3D SINDy) with logic_and/logic_or + continuous operators
   worker_univ <- function(task_seed_pair) {
@@ -123,12 +125,25 @@ run_universal_bank_check <- function(seeds = 1:10) {
     x_te <- torch::torch_tensor(dat$x_test, dtype = torch::torch_float32())
     dl <- torch::dataloader(torch::tensor_dataset(x_tr, y_tr), batch_size = min(128L, nrow(dat$x_train)), shuffle = TRUE)
 
-    priors <- compute_symbolic_priors(sizes, acts, base_prior = base_p, depth_decay = 0.4, complexity_weight = comp_w, input_skip = TRUE)
-    stds_u <- if (task == "friedman") c(1.0, 1.0, 2.5, 1.0) else rep(1.0, length(sizes) - 1L)
-    m <- lbbnn_symbolic_net("regression", sizes, priors, stds_u, inc, acts)
-    train_symbolic_lbbnn(epochs = 250L, LBBNN = m, lr = 0.02, train_dl = dl, debias_epochs = 100L,
-                         tau_start = 0.40, tau_end = 0.04,
-                         snap_rationals = TRUE, prune_bic = TRUE, prune_readout = TRUE, verbose = FALSE)
+    dep_d <- if (task == "friedman") 0.3 else 0.4
+    priors <- compute_symbolic_priors(sizes, acts, base_prior = base_p, depth_decay = dep_d, complexity_weight = comp_w, input_skip = TRUE)
+    stds_u <- if (task == "friedman") c(1.0, 1.0, 2.5, 5.0) else rep(1.0, length(sizes) - 1L)
+    kl_w <- if (task %in% c("kepler", "kepler_real", "friedman")) 0.40 else 0.30
+    bi_f <- if (task %in% c("kepler", "kepler_real", "friedman")) 0.50 else 0.35
+    ep_u <- if (task %in% c("kepler", "kepler_real", "friedman")) 400L else 350L
+    db_u <- if (task == "logic") 100L else 150L
+    ms_u <- fit_symbolic_lbbnn_multistart(
+      model_factory = function() lbbnn_symbolic_net("regression", sizes, priors, stds_u, inc, acts),
+      epochs = ep_u, lr = 0.02, train_dl = dl, device = "cpu",
+      n_restarts = 3L, seed = s,
+      kl_warmup_frac = kl_w, burnin_frac = bi_f,
+      tau_start = 0.40, tau_end = 0.04,
+      debias_epochs = db_u, snap_rationals = (task != "logic"),
+      prune_bic = TRUE, prune_readout = TRUE,
+      var_mode = "jeffreys_profile", post_mode = "laplace_nig_subspace",
+      verbose = FALSE
+    )
+    m <- ms_u$model
     sym <- extract_symbolic_mpm(m, var_names = colnames(dat$x_train), digits = 3)
     df_e <- sym$active_paths_df
 
@@ -165,7 +180,7 @@ run_universal_bank_check <- function(seeds = 1:10) {
 
   tasks <- c("logic", "kepler", "kepler_real", "friedman", "sindy_3d")
   grid <- unlist(lapply(tasks, function(t) lapply(seeds, function(s) list(task = t, seed = s))), recursive = FALSE)
-  rows <- run_psock_map(grid, worker_univ, cores = n_cores)
+  rows <- run_psock_map(grid, worker_univ, cores = cores)
   raw_u <- do.call(rbind, rows)
   utils::write.csv(raw_u, "results_baselines/raw_universal_bank_verification.csv", row.names = FALSE)
 

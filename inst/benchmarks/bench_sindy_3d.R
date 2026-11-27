@@ -370,8 +370,8 @@ if (sys.nframe() == 0L) {
     if (file.exists(ckpt_f)) return(readRDS(ckpt_f))
     t0 <- proc.time()[3]
     res_s <- run_single_sindy3d_seed(
-      seed = s, epochs = 120L, debias_epochs = 60L,
-      fbms_cores = fbms_c, fbms_runs = 8L, device = "cpu", verbose = FALSE
+      seed = s, epochs = 350L, debias_epochs = 250L,
+      fbms_cores = fbms_c, fbms_runs = 24L, device = "cpu", verbose = FALSE
     )
     saveRDS(res_s, ckpt_f)
     message(sprintf("  [SINDy 3D] Seed %d/%d finished in %.1fs | Sym-LBBNN RMSE=%.4f Exact=%d | FBMS RMSE=%.4f Exact=%d",

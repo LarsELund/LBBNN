@@ -131,7 +131,7 @@ run_one_ablation_case <- function(bench, seed, mode_name, var_mode, post_mode, d
     p <- 10L; sizes <- c(p, 12L, 8L, 8L, 1L)
     layer_acts <- list(list(clog = p, id = 2L), list(exp = 3L, square = 2L, id = 3L), list(sin = 3L, id = 5L))
     priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.25, depth_decay = 0.3, complexity_weight = 0.25, input_skip = TRUE)
-    stds <- c(1.0, 1.0, 1.0, 1.0); inc <- matrix(rep(c(-0.5, 1.5), 4), nrow = 2L)
+    stds <- c(1.0, 1.0, 2.5, 5.0); inc <- matrix(rep(c(-0.5, 1.5), 4), nrow = 2L)
     var_names <- paste0("x", seq_len(p))
     epochs <- 300L; debias_epochs <- 150L; snap_rat <- TRUE; lr <- 0.02
     bs <- 128L
@@ -209,13 +209,21 @@ run_one_ablation_case <- function(bench, seed, mode_name, var_mode, post_mode, d
     } else if (bench %in% c("kepler", "kepler_real")) {
       used_v <- extract_terms_vars(setdiff(names(sym$basis_terms), "(Intercept)"), var_names)
       uniq_v <- sort(unique(unlist(used_v)))
-      l2_act <- as.matrix(model$layers$children[[2]]$alpha_active_path$cpu())
+      l2_act <- as.matrix(model$layers$children[[2]]$alpha_active_path$cpu()) > 0.5
+      out_act <- as.matrix(model$out_layer$alpha_active_path$cpu()) > 0.5
+      out_w_abs <- abs(as.numeric(as.matrix(model$out_layer$weight_mean$detach()$cpu())[1, seq_len(nrow(l2_act))]))
       exp_rows <- which(model$layers$children[[2]]$act_vec == "exp")
+      clog_rows <- which(model$layers$children[[1]]$act_vec == "clog")
+      c1 <- clog_rows[1]; c2 <- clog_rows[2]
+      other_clog <- setdiff(clog_rows, c(c1, c2))
+      active_exp <- intersect(exp_rows, which(out_act[1, seq_len(nrow(l2_act))]))
       w_mat <- as.matrix(model$layers$children[[2]]$weight_mean$cpu())
-      co_inc <- any(vapply(exp_rows, function(r) l2_act[r, 1] > 0.5 && l2_act[r, 2] > 0.5 && sum(l2_act[r, -c(1, 2)] > 0.5) == 0L, logical(1)))
-      if (co_inc) {
-        r_ok <- exp_rows[which(vapply(exp_rows, function(r) l2_act[r, 1] > 0.5 && l2_act[r, 2] > 0.5 && sum(l2_act[r, -c(1, 2)] > 0.5) == 0L, logical(1)))[1]]
-        e_err <- abs(w_mat[r_ok, 1] - 1 / 3) + abs(w_mat[r_ok, 2] - 2 / 3)
+      if (length(active_exp) > 0L) {
+        r_dom <- active_exp[which.max(out_w_abs[active_exp])]
+        w1 <- if (l2_act[r_dom, c1]) w_mat[r_dom, c1] else 0.0
+        w2 <- if (l2_act[r_dom, c2]) w_mat[r_dom, c2] else 0.0
+        wo <- if (length(other_clog) > 0L) ifelse(l2_act[r_dom, other_clog], w_mat[r_dom, other_clog], 0.0) else numeric(0)
+        e_err <- abs(w1 - 1 / 3) + abs(w2 - 2 / 3) + sum(abs(wo))
       } else {
         e_err <- 1.0
       }
@@ -261,13 +269,16 @@ if (sys.nframe() == 0L) {
   )
   grid <- expand.grid(bench = benches, seed = seq_len(n_seeds), mode_i = seq_along(modes), stringsAsFactors = FALSE)
 
-  n_workers <- min(8L, max(1L, parallel::detectCores(logical = FALSE) - 1L))
+  n_workers <- if (length(args) >= 2L) as.integer(args[2]) else min(8L, max(1L, parallel::detectCores(logical = FALSE) - 1L))
   message(sprintf("Running Phase 0 Diagnostic Ablation: %d tasks (%d workers)...", nrow(grid), n_workers))
   cl <- parallel::makePSOCKcluster(n_workers)
   on.exit(parallel::stopCluster(cl), add = TRUE)
   parallel::clusterExport(cl, c("grid", "modes"), envir = environment())
   parallel::clusterEvalQ(cl, {
+    Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1")
     suppressPackageStartupMessages({ pkgload::load_all(".", quiet = TRUE) })
+    torch::torch_set_num_threads(1L)
+    try(torch::torch_set_num_interop_threads(1L), silent = TRUE)
     source("inst/scripts/test_variance_ablation.R")
     NULL
   })

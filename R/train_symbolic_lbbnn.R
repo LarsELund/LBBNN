@@ -2280,7 +2280,9 @@ prune_and_refit_mpm <- function(LBBNN,
   get_layer_input_mat <- function(x_ten, l_idx) {
     torch::with_no_grad({
       x_raw <- x_ten$view(c(-1, LBBNN$sizes[1]))
-      if (l_idx == 1L) return(as.matrix(x_raw$cpu()))
+      if (l_idx == 1L) {
+        return(as.matrix(x_raw$cpu()))
+      }
       h <- x_raw
       for (li in seq_len(l_idx - 1L)) {
         l_i <- LBBNN$layers$children[[li]]
@@ -2681,9 +2683,13 @@ refine_joint_exp_trig_snapping <- function(LBBNN,
                                            prune_readout = TRUE,
                                            eval_debias_loss = NULL,
                                            device = "cpu") {
-  if (is.null(eval_debias_loss)) return(invisible(NULL))
+  if (is.null(eval_debias_loss)) {
+    return(invisible(NULL))
+  }
   n_hid <- length(LBBNN$layers$children)
-  if (n_hid < 2L) return(invisible(NULL))
+  if (n_hid < 2L) {
+    return(invisible(NULL))
+  }
   phase_pi <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = TRUE)
   phase_pi <- phase_pi[phase_pi$val != 0.0, , drop = FALSE]
 
@@ -2705,7 +2711,6 @@ refine_joint_exp_trig_snapping <- function(LBBNN,
       w_int <- round(w_e)
       if (length(ac_e) < 1L || any(w_int == 0) || any(abs(w_e - w_int) >= 2.5 * snap_tol)) next
 
-      n_newly_snapped <- sum(abs(w_e - w_int) > 1e-5)
       k_before <- count_model_k_eff(LBBNN)
       bic_before <- compute_mpm_bic(LBBNN, val_full$x, val_full$y, k_before)$bic
       saved_state <- snapshot_mpm_state(LBBNN)
@@ -2775,7 +2780,6 @@ refine_joint_exp_trig_snapping <- function(LBBNN,
             delta_bic = 0.0
           )
         })
-        n_newly_snapped <- n_newly_snapped + 1L
         refit_output_ols(LBBNN, train_full)
       }
 
@@ -2788,7 +2792,7 @@ refine_joint_exp_trig_snapping <- function(LBBNN,
         prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
         snap_output_weights = FALSE, snap_tol = snap_tol, device = device
       )
-      k_after <- count_model_k_eff(LBBNN) - 0.5 * n_newly_snapped
+      k_after <- count_model_k_eff(LBBNN)
       bic_after <- compute_mpm_bic(LBBNN, val_full$x, val_full$y, k_after)$bic
       if (!is.finite(bic_after) || (bic_after - bic_before) >= delta_bic_cutoff) {
         restore_mpm_state(LBBNN, saved_state)

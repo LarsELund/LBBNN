@@ -527,6 +527,107 @@ score_clause_algebraic <- function(F_mat,
   )
 }
 
+#' Parse a pure power-law monomial AST into an exponent vector over var_names
+#' @keywords internal
+parse_monomial_exponents <- function(expr_str, var_names) {
+  if (is.na(expr_str) || !nzchar(trimws(expr_str))) return(NULL)
+  s <- trimws(as.character(expr_str))
+  for (k in rev(seq_along(var_names))) {
+    s <- gsub(paste0("\\bx\\.", k, "\\b"), var_names[k], s)
+  }
+  ast <- tryCatch(parse(text = s, keep.source = FALSE)[[1]], error = function(e) NULL)
+  if (is.null(ast)) return(NULL)
+  p <- length(var_names)
+  zero_vec <- stats::setNames(rep(0.0, p), var_names)
+
+  eval_num_node <- function(node) {
+    if (is.numeric(node)) return(as.numeric(node))
+    if (is.call(node)) {
+      op <- as.character(node[[1]])
+      if (op %in% c("(", "+", "-", "*", "/")) {
+        if (op == "(" && length(node) == 2L) return(eval_num_node(node[[2]]))
+        if (op %in% c("+", "-") && length(node) == 2L) {
+          v <- eval_num_node(node[[2]])
+          return(if (is.null(v)) NULL else if (op == "-") -v else v)
+        }
+        if (length(node) == 3L) {
+          a <- eval_num_node(node[[2]]); b <- eval_num_node(node[[3]])
+          if (is.null(a) || is.null(b)) return(NULL)
+          res <- switch(op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = if (b != 0) a / b else NA_real_)
+          return(if (is.finite(res)) res else NULL)
+        }
+      }
+    }
+    NULL
+  }
+
+  walk_node <- function(node) {
+    if (is.symbol(node)) {
+      nm <- as.character(node)
+      if (nm %in% var_names) {
+        v <- zero_vec
+        v[nm] <- 1.0
+        return(v)
+      }
+      return(NULL)
+    }
+    if (is.numeric(node)) return(NULL)
+    if (!is.call(node)) return(NULL)
+    op <- as.character(node[[1]])
+    if (op == "(" && length(node) == 2L) return(walk_node(node[[2]]))
+    if (op == "*" && length(node) == 3L) {
+      n1 <- eval_num_node(node[[2]]); n2 <- eval_num_node(node[[3]])
+      if (!is.null(n1) && is.null(n2)) return(if (n1 > 0) walk_node(node[[3]]) else NULL)
+      if (!is.null(n2) && is.null(n1)) return(if (n2 > 0) walk_node(node[[2]]) else NULL)
+      e1 <- walk_node(node[[2]]); e2 <- walk_node(node[[3]])
+      if (is.null(e1) || is.null(e2)) return(NULL)
+      return(e1 + e2)
+    }
+    if (op == "/" && length(node) == 3L) {
+      e1 <- walk_node(node[[2]]); e2 <- walk_node(node[[3]])
+      n2 <- eval_num_node(node[[3]])
+      if (!is.null(e1) && !is.null(n2) && n2 > 0) return(e1)
+      if (!is.null(e1) && !is.null(e2)) return(e1 - e2)
+      return(NULL)
+    }
+    if (op == "^" && length(node) == 3L) {
+      e1 <- walk_node(node[[2]]); n2 <- eval_num_node(node[[3]])
+      if (!is.null(e1) && !is.null(n2)) return(n2 * e1)
+      return(NULL)
+    }
+    pow_map <- c(troot = 1.0 / 3.0, to3 = 3.0, p2 = 2.0, p3 = 3.0, p05 = 0.5, sqrt = 0.5, pm1 = -1.0, pm05 = -0.5)
+    if (op %in% names(pow_map) && length(node) == 2L) {
+      e1 <- walk_node(node[[2]])
+      if (is.null(e1)) return(NULL)
+      return(pow_map[[op]] * e1)
+    }
+    NULL
+  }
+
+  walk_node(ast)
+}
+
+#' Compute full-vector L1 Kepler exponent error on OLS-dominant pure monomial
+#' @keywords internal
+compute_fbms_monomial_exp_err <- function(f_strs, F_tr, y_tr, var_names) {
+  if (length(f_strs) == 0L || is.null(F_tr) || ncol(F_tr) == 0L) return(1.0)
+  fit_ols <- tryCatch(stats::lm.fit(cbind(1.0, F_tr), y_tr), error = function(e) NULL)
+  beta_hat <- if (!is.null(fit_ols) && length(fit_ols$coefficients) >= (1L + ncol(F_tr))) {
+    b <- as.numeric(fit_ols$coefficients[-1L])
+    b[!is.finite(b)] <- 0.0
+    b
+  } else {
+    rep(1.0, length(f_strs))
+  }
+  exps_list <- lapply(f_strs, parse_monomial_exponents, var_names = var_names)
+  valid_j <- which(!vapply(exps_list, is.null, logical(1)))
+  if (length(valid_j) == 0L) return(1.0)
+  dom_j <- valid_j[which.max(abs(beta_hat[valid_j]))]
+  ev <- exps_list[[dom_j]]
+  abs(ev[[1]] - 1.0 / 3.0) + abs(ev[[2]] - 2.0 / 3.0) +
+    if (length(ev) > 2L) sum(abs(ev[-c(1L, 2L)])) else 0.0
+}
+
 run_fbms_task_on_data <- function(benchmark = c("logic", "kepler", "kepler_real", "nonlinear"),
                                   dat,
                                   seed = 1L,
@@ -640,7 +741,11 @@ run_fbms_task_on_data <- function(benchmark = c("logic", "kepler", "kepler_real"
       cors_k <- suppressWarnings(abs(cor(fbms_res$F_tr, y_kepler_tr)))
       cors_k[is.na(cors_k)] <- 0.0
       has_exact_kepler <- any(cors_k > 0.9999) && length(fbms_res$f_strs) == 1L
-      exp_err_fbms <- if (has_exact_kepler) 0.0 else 0.5
+      exp_err_fbms <- if (has_exact_kepler) {
+        0.0
+      } else {
+        compute_fbms_monomial_exp_err(fbms_res$f_strs, fbms_res$F_tr, y_tr, var_names)
+      }
       v_idx <- sort(unique(as.integer(fbms_res$v_used)))
     } else {
       exp_err_fbms <- 1.0
@@ -1023,7 +1128,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
       r2_relu_k <- if ("test_r2_relu" %in% names(k_df) && is.finite(k_df$test_r2_relu)) k_df$test_r2_relu else rmse_to_r2(k_df$test_rmse_relu, y_te)
       rows[[length(rows) + 1L]] <- data.frame(
         seed = seed, benchmark = bench_label, method = "ReLU-LBBNN",
-        structural_recovery = 0L, exact_law = 0L, exp_err = NA_real_,
+        structural_recovery = if ("structural_recovery_relu" %in% names(k_df) && is.finite(k_df$structural_recovery_relu)) as.integer(k_df$structural_recovery_relu) else as.integer(k_df$var_tpr_relu == 1.0 && k_df$var_fpr_relu == 0.0),
+        exact_law = 0L, exp_err = NA_real_,
         var_tpr = k_df$var_tpr_relu, var_fpr = k_df$var_fpr_relu,
         test_rmse = k_df$test_rmse_relu, test_r2 = r2_relu_k,
         n_terms = k_df$active_edges_relu,
@@ -1033,7 +1139,8 @@ run_baselines_kepler_seed <- function(seed = 1L,
       relu_res <- run_genuine_relu_lbbnn(X_tr, y_tr, X_te, y_te, hidden_sizes = c(p_eff + 6L, 12L), epochs = 250L, seed = seed)
       rows[[length(rows) + 1L]] <- data.frame(
         seed = seed, benchmark = bench_label, method = "ReLU-LBBNN",
-        structural_recovery = 0L, exact_law = 0L, exp_err = NA_real_,
+        structural_recovery = as.integer(identical(relu_res$vars_idx, c(1L, 2L))),
+        exact_law = 0L, exp_err = NA_real_,
         var_tpr = mean(c(1L, 2L) %in% relu_res$vars_idx),
         var_fpr = mean(setdiff(seq_len(p_eff), c(1L, 2L)) %in% relu_res$vars_idx),
         test_rmse = relu_res$test_rmse, test_r2 = relu_res$test_r2,
