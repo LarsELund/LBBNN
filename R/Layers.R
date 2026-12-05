@@ -127,7 +127,9 @@ lbbnn_linear <- torch::nn_module(
     bias_inclusion_prob = FALSE,
     conv_net = FALSE,
     use_concrete = FALSE,
-    blocked_cols = integer(0)) {
+    blocked_cols = integer(0),
+    rho_init = NULL,
+    w_init_scale = NULL) {
     self$in_features  <- in_features
     self$out_features <- out_features
     self$device <- device
@@ -135,6 +137,8 @@ lbbnn_linear <- torch::nn_module(
     self$bias_inclusion_prob <- bias_inclusion_prob # true or false
     self$conv_net <- conv_net
     self$use_concrete <- isTRUE(use_concrete)
+    self$rho_init <- if (is.null(rho_init)) NULL else as.numeric(rho_init)
+    self$w_init_scale <- if (is.null(w_init_scale)) NULL else as.numeric(w_init_scale)
     self$temperature <- 0.5
     self$num_transforms <- num_transforms
     self$hidden_dims <- hidden_dims
@@ -237,17 +241,25 @@ lbbnn_linear <- torch::nn_module(
     self$reset_parameters()
   },
   reset_parameters = function() {
-    if (isTRUE(self$use_concrete)) {
-      torch::nn_init_uniform_(self$weight_mean, -0.05, 0.05)
-      torch::nn_init_normal_(self$weight_rho, mean = -2.0, std = 0.2)
-      torch::nn_init_uniform_(self$bias_mean, -0.2, 0.2)
-      torch::nn_init_normal_(self$bias_rho, mean = -2.0, std = 0.2)
+    w_lim <- if (!is.null(self$w_init_scale)) {
+      self$w_init_scale
+    } else if (isTRUE(self$use_concrete)) {
+      0.05
     } else {
-      torch::nn_init_uniform_(self$weight_mean, -0.01, 0.01)
-      torch::nn_init_normal_(self$weight_rho, mean = -9, std = 1.0)
-      torch::nn_init_uniform_(self$bias_mean, -0.2, 0.2)
-      torch::nn_init_normal_(self$bias_rho, mean = -9, std = 1.0)
+      0.01
     }
+    rho_m <- if (!is.null(self$rho_init)) {
+      self$rho_init
+    } else if (isTRUE(self$use_concrete)) {
+      -2.0
+    } else {
+      -9.0
+    }
+    rho_s <- if (!is.null(self$rho_init) || isTRUE(self$use_concrete)) 0.2 else 1.0
+    torch::nn_init_uniform_(self$weight_mean, -w_lim, w_lim)
+    torch::nn_init_normal_(self$weight_rho, mean = rho_m, std = rho_s)
+    torch::nn_init_uniform_(self$bias_mean, -0.2, 0.2)
+    torch::nn_init_normal_(self$bias_rho, mean = rho_m, std = rho_s)
     torch::nn_init_uniform_(self$lambda_l, self$density_init[1],
                             self$density_init[2])
     if (self$flow) {
@@ -294,8 +306,8 @@ lbbnn_linear <- torch::nn_module(
     if (self$bias_inclusion_prob) {
     self$bias_alpha <- torch::torch_sigmoid(self$bias_lambda_l)
     }
-    self$weight_sigma <- torch::torch_log1p(torch_exp(self$weight_rho))
-    self$bias_sigma <- torch::torch_log1p(torch_exp(self$bias_rho))
+    self$weight_sigma <- torch::torch_log1p(torch::torch_exp(self$weight_rho))
+    self$bias_sigma <- torch::torch_log1p(torch::torch_exp(self$bias_rho))
     self$z_k <- torch::torch_ones_like(self$weight_mean) #if not flow, all z = 1
     if (self$flow) {
       out <- self$sample_z()
@@ -333,7 +345,7 @@ lbbnn_linear <- torch::nn_module(
       e_b <- torch::torch_matmul(input, torch::torch_t(e_w)) + e_b_alpha
       var_b <- torch::torch_matmul(input^2, torch::torch_t(var_w)) + var_b_alpha
       eps <- torch::torch_randn(size = (dim(var_b)), device = self$device)
-      activations <- e_b + torch::torch_sqrt(var_b) * eps
+      activations <- e_b + torch::torch_sqrt(var_b + 1e-12) * eps
 
     }else {#median probability model
       if (isTRUE(self$deterministic_mpm)) {
@@ -395,6 +407,12 @@ lbbnn_linear <- torch::nn_module(
     })
   },
   kl_div = function() {
+    self$alpha <- torch::torch_sigmoid(self$lambda_l) * self$lambda_grad_mask
+    if (self$bias_inclusion_prob) {
+      self$bias_alpha <- torch::torch_sigmoid(self$bias_lambda_l)
+    }
+    self$weight_sigma <- torch::torch_log1p(torch::torch_exp(self$weight_rho))
+    self$bias_sigma <- torch::torch_log1p(torch::torch_exp(self$bias_rho))
     z2 <- torch::torch_ones_like(self$weight_mean) #if not flow
     log_q <- 0 #these are 0 if no flow is used
     log_r <- 0
@@ -619,8 +637,8 @@ lbbnn_conv2d <- torch::nn_module(
   },
   forward = function(input, MPM = FALSE) {
     self$alpha <- 1 / (1 + torch::torch_exp(- self$lambda_l))
-    self$weight_sigma <- torch::torch_log1p(torch_exp(self$weight_rho))
-    self$bias_sigma <- torch::torch_log1p(torch_exp(self$bias_rho))
+    self$weight_sigma <- torch::torch_log1p(torch::torch_exp(self$weight_rho))
+    self$bias_sigma <- torch::torch_log1p(torch::torch_exp(self$bias_rho))
     z_k <- torch::torch_ones(self$out_channels, device = self$device) #if MF
     if (self$flow) {
       out <- self$sample_z()

@@ -559,3 +559,119 @@ print.lbbnn_symbolic <- function(x, ...) {
   invisible(x)
 }
 
+#' @keywords internal
+extract_balanced_call_args <- function(s, fn_name = "sin") {
+  if (is.na(s) || !nzchar(s)) return(character(0))
+  pat <- paste0("\\b", fn_name, "\\(")
+  m <- gregexpr(pat, s, perl = TRUE)[[1]]
+  if (length(m) == 1L && m[1] == -1L) return(character(0))
+  lens <- attr(m, "match.length")
+  chars <- strsplit(s, "", fixed = TRUE)[[1]]
+  n <- length(chars)
+  out <- character(0)
+  for (idx in seq_along(m)) {
+    start_inner <- m[idx] + lens[idx]
+    depth <- 1L
+    k <- start_inner
+    while (k <= n && depth > 0L) {
+      if (chars[k] == "(") depth <- depth + 1L
+      else if (chars[k] == ")") depth <- depth - 1L
+      k <- k + 1L
+    }
+    if (depth == 0L) {
+      out <- c(out, substr(s, start_inner, k - 2L))
+    }
+  }
+  out
+}
+
+#' @keywords internal
+extract_balanced_squared_bases <- function(s) {
+  if (is.na(s) || !nzchar(s)) return(character(0))
+  m <- gregexpr("\\)\\^2(?![0-9.])", s, perl = TRUE)[[1]]
+  chars <- strsplit(s, "", fixed = TRUE)[[1]]
+  out <- character(0)
+  if (!(length(m) == 1L && m[1] == -1L)) {
+    for (pos_close in m) {
+      depth <- 1L
+      k <- pos_close - 1L
+      while (k >= 1L && depth > 0L) {
+        if (chars[k] == ")") depth <- depth + 1L
+        else if (chars[k] == "(") depth <- depth - 1L
+        k <- k - 1L
+      }
+      if (depth == 0L) {
+        out <- c(out, substr(s, k + 2L, pos_close - 1L))
+      }
+    }
+  }
+  if (grepl("\\bx3\\^2(?![0-9.])", s, perl = TRUE)) {
+    out <- c(out, "x3")
+  }
+  out
+}
+
+#' @title Evaluate Friedman #1 Symbolic Formula Recovery (Functional & Strict)
+#' @param f_str Character scalar extracted formula string.
+#' @param pred_vec Numeric vector of model predictions on \code{x_test_mat}.
+#' @param x_test_mat Numeric test feature matrix (\code{n_test x p}).
+#' @return Named list with \code{var_tpr}, \code{var_fpr}, \code{support_recovery},
+#'   \code{functional_exact}, \code{strict_exact}, and \code{clean_r2}.
+#' @export
+evaluate_friedman_symbolic <- function(f_str, pred_vec, x_test_mat) {
+  p_eff <- ncol(x_test_mat)
+  y_clean <- 10.0 * sin(pi * x_test_mat[, 1] * x_test_mat[, 2]) +
+    20.0 * (x_test_mat[, 3] - 0.5)^2 + 10.0 * x_test_mat[, 4] + 5.0 * x_test_mat[, 5]
+  denom <- sum((y_clean - mean(y_clean))^2)
+  clean_r2 <- if (denom <= 0 || length(pred_vec) != length(y_clean) || any(!is.finite(pred_vec))) {
+    -Inf
+  } else {
+    1.0 - sum((y_clean - pred_vec)^2) / denom
+  }
+  if (length(f_str) != 1L || is.na(f_str) || !nzchar(f_str)) {
+    return(list(
+      var_tpr = 0.0, var_fpr = 0.0, support_recovery = 0L,
+      functional_exact = 0L, strict_exact = 0L, clean_r2 = clean_r2
+    ))
+  }
+
+  inc_vars <- vapply(paste0("x", seq_len(p_eff)), function(v) {
+    grepl(paste0("\\b", v, "\\b"), f_str)
+  }, logical(1))
+  var_tpr <- mean(inc_vars[1:5])
+  var_fpr <- if (p_eff > 5L) mean(inc_vars[6:p_eff]) else 0.0
+  support_rec <- as.integer(var_tpr == 1.0 && var_fpr == 0.0)
+
+  sin_args <- extract_balanced_call_args(f_str, "sin")
+  cos_args <- extract_balanced_call_args(f_str, "cos")
+  clean_sin_x1x2 <- any(vapply(sin_args, function(a) {
+    grepl(
+      "^\\s*[+-]?\\s*(?:1(?:\\.0+)?\\s*\\*\\s*)?(?:pi|3\\.14[0-9]*)\\s*\\*\\s*(?:x1\\s*\\*\\s*x2|x2\\s*\\*\\s*x1)\\s*$",
+      a, perl = TRUE
+    )
+  }, logical(1)))
+
+  functional_exact <- as.integer(
+    support_rec == 1L && isTRUE(clean_sin_x1x2) && is.finite(clean_r2) && clean_r2 > 0.995
+  )
+
+  sq_bases <- extract_balanced_squared_bases(f_str)
+  clean_x3_sq <- any(vapply(sq_bases, function(b) {
+    has_x3 <- grepl("\\bx3\\b", b)
+    has_other_x <- grepl("\\bx(?:[12456789]|10)\\b", b, perl = TRUE)
+    has_nonlin <- grepl("(sin|cos|exp|log|\\^)", b, perl = TRUE)
+    has_x3 && !has_other_x && !has_nonlin
+  }, logical(1)))
+  has_trig_x3 <- any(grepl("\\bx3\\b", c(sin_args, cos_args)))
+
+  strict_exact <- as.integer(functional_exact == 1L && isTRUE(clean_x3_sq) && !has_trig_x3)
+  list(
+    var_tpr = var_tpr,
+    var_fpr = var_fpr,
+    support_recovery = support_rec,
+    functional_exact = functional_exact,
+    strict_exact = strict_exact,
+    clean_r2 = clean_r2
+  )
+}
+

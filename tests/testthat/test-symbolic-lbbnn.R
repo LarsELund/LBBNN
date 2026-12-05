@@ -210,3 +210,210 @@ test_that("predict(..., mpm = FALSE) performs true Monte Carlo BMA while mpm = T
   expect_equal(mpm_sd, 0.0, tolerance = 1e-7)
 })
 
+test_that("Pure-LRT symbolic mode has finite gradients, positive BMA variance, and zero-pruning post_modes", {
+  skip_if_not(torch_available())
+  torch::torch_set_num_threads(1L)
+  set.seed(101)
+  torch::torch_manual_seed(101)
+
+  n <- 120L
+  x_mat <- matrix(runif(n * 3L, 0.5, 2.0), nrow = n, ncol = 3L)
+  y_vec <- (x_mat[, 1]^0.5) * (x_mat[, 2]^1.0) + 0.3 * sin(x_mat[, 3]) + rnorm(n, 0, 0.02)
+  dl <- torch::dataloader(torch::tensor_dataset(
+    torch::torch_tensor(x_mat, dtype = torch::torch_float32()),
+    torch::torch_tensor(y_vec, dtype = torch::torch_float32())
+  ), batch_size = 60L, shuffle = TRUE)
+
+  sizes <- c(3L, 5L, 4L, 1L)
+  layer_acts <- list(
+    list(clog = 3L, id = 1L, sin = 1L),
+    list(exp = 2L, id = 1L, square = 1L)
+  )
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.3, input_skip = TRUE)
+  inits <- matrix(rep(c(-0.5, 1.5), 3L), nrow = 2L, ncol = 3L)
+
+  net_grad <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes, prior = priors,
+    std = c(5.0, 5.0, 5.0), inclusion_inits = inits,
+    activations = layer_acts, device = "cpu",
+    use_concrete = FALSE, rho_init = -3.5
+  )
+  net_grad$train()
+  x_t <- torch::torch_tensor(x_mat[1:32, , drop = FALSE], dtype = torch::torch_float32())
+  y_t <- torch::torch_tensor(y_vec[1:32], dtype = torch::torch_float32())
+  out_t <- net_grad(x_t, MPM = FALSE)$squeeze(dim = 2L)
+  kl_t <- net_grad$kl_div()
+  expect_true(all(as.logical(torch::torch_isfinite(out_t)$cpu())))
+  expect_true(is.finite(as.numeric(kl_t$cpu())))
+  loss_t <- torch::torch_sum((out_t - y_t)^2) + 0.01 * kl_t
+  loss_t$backward()
+  net_grad$mask_frozen_grads()
+
+  l2 <- net_grad$layers$children[[2]]
+  expect_equal(as.numeric(l2$bias_grad_mask[l2$exp_rows]$cpu()), rep(0.0, length(l2$exp_rows)))
+  expect_equal(as.numeric(l2$bias_mean$grad[l2$exp_rows]$cpu()), rep(0.0, length(l2$exp_rows)))
+  for (p_idx in c(1L, 2L)) {
+    lp <- net_grad$layers$children[[p_idx]]
+    expect_true(all(as.logical(torch::torch_isfinite(lp$weight_mean$grad)$cpu())))
+    expect_true(all(as.logical(torch::torch_isfinite(lp$weight_rho$grad)$cpu())))
+    expect_true(all(as.logical(torch::torch_isfinite(lp$lambda_l$grad)$cpu())))
+  }
+  expect_true(all(as.logical(torch::torch_isfinite(net_grad$out_layer$weight_mean$grad)$cpu())))
+  expect_true(all(as.logical(torch::torch_isfinite(net_grad$out_layer$weight_rho$grad)$cpu())))
+  expect_true(all(as.logical(torch::torch_isfinite(net_grad$out_layer$lambda_l$grad)$cpu())))
+
+  mk_factory <- function() {
+    lbbnn_symbolic_net(
+      problem_type = "regression", sizes = sizes, prior = priors,
+      std = c(5.0, 5.0, 5.0), inclusion_inits = inits,
+      activations = layer_acts, device = "cpu",
+      use_concrete = FALSE, rho_init = -3.5
+    )
+  }
+
+  for (pm in c("none", "fixed_mask_map")) {
+    ms <- fit_symbolic_lbbnn_multistart(
+      model_factory = mk_factory,
+      epochs = 40L, lr = 0.02, train_dl = dl, device = "cpu",
+      n_restarts = 2L, seed = 101L,
+      kl_warmup_frac = 0.35, burnin_frac = 0.30,
+      lr_schedule = "cosine", elbo_mc_draws = 20L, select_by = "stage1_elbo",
+      debias_epochs = if (pm == "none") 0L else 25L,
+      prior_sd_post = 5.0,
+      snap_rationals = identical(pm, "fixed_mask_map"),
+      prune_bic = FALSE, prune_readout = FALSE,
+      post_mode = pm, verbose = FALSE
+    )
+    m <- ms$model
+    expect_false(is.null(m$raw_state))
+    expect_equal(ms$best_restart, which.max(ms$stage1_elbos))
+    for (i in seq_along(m$layers$children)) {
+      post_a <- as.matrix(m$layers$children[[i]]$alpha_active_path$detach()$cpu()) > 0.5
+      s1_mpm <- m$raw_state$layers[[i]]$alpha_active_path > 0.5
+      expect_identical(post_a, s1_mpm, info = paste(pm, "layer", i))
+    }
+    post_out <- as.matrix(m$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+    s1_out_mpm <- m$raw_state$out_layer$alpha_active_path > 0.5
+    expect_identical(post_out, s1_out_mpm, info = paste(pm, "out_layer"))
+
+    preds_bma <- predict(m, newdata = dl, mpm = FALSE, draws = 10L)
+    preds_mpm <- predict(m, newdata = dl, mpm = TRUE, draws = 10L)
+    bma_sd <- mean(apply(as.array(preds_bma$cpu())[, , 1], 2L, stats::sd))
+    mpm_sd <- max(apply(as.array(preds_mpm$cpu())[, , 1], 2L, stats::sd))
+    expect_gt(bma_sd, 0.0)
+    expect_equal(mpm_sd, 0.0, tolerance = 1e-7)
+  }
+})
+
+test_that("Option A lambda_lr_mult and unified_laplace_prune satisfy single-prior strict MPM nesting", {
+  skip_if_not(torch_available())
+  torch::torch_set_num_threads(1L)
+  set.seed(202)
+  torch::torch_manual_seed(202)
+
+  n <- 160L
+  x_mat <- matrix(runif(n * 3L, 0.5, 2.2), nrow = n, ncol = 3L)
+  colnames(x_mat) <- c("x1", "x2", "x3")
+  y_vec <- (x_mat[, 1]^0.5) * (x_mat[, 2]^1.0) + rnorm(n, 0, 0.01)
+  dl <- torch::dataloader(torch::tensor_dataset(
+    torch::torch_tensor(x_mat, dtype = torch::torch_float32()),
+    torch::torch_tensor(y_vec, dtype = torch::torch_float32())
+  ), batch_size = 64L, shuffle = TRUE)
+
+  sizes <- c(3L, 5L, 4L, 1L)
+  layer_acts <- list(
+    list(clog = 3L, id = 1L, sin = 1L),
+    list(exp = 2L, id = 1L, square = 1L)
+  )
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.25, input_skip = TRUE)
+  inits <- matrix(rep(c(-0.5, 1.5), 3L), nrow = 2L, ncol = 3L)
+
+  mk_factory <- function() {
+    lbbnn_symbolic_net(
+      problem_type = "regression", sizes = sizes, prior = priors,
+      std = c(5.0, 5.0, 5.0), inclusion_inits = inits,
+      activations = layer_acts, device = "cpu",
+      use_concrete = FALSE, rho_init = -3.5
+    )
+  }
+
+  ms <- fit_symbolic_lbbnn_multistart(
+    model_factory = mk_factory,
+    epochs = 120L, lr = 0.02, lambda_lr_mult = 2.5,
+    lr_schedule = "cosine", burnin_frac = 0.0, kl_warmup_frac = 0.30,
+    train_dl = dl, device = "cpu", n_restarts = 2L, seed = 202L,
+    elbo_mc_draws = 20L, select_by = "stage2_laplace",
+    debias_epochs = 50L, prior_sd_post = 5.0,
+    snap_rationals = TRUE, post_mode = "unified_laplace_prune",
+    verbose = FALSE
+  )
+
+  m <- ms$model
+  expect_false(is.null(m$raw_mpm_snapshot))
+  expect_false(is.null(m$presnap_state))
+  expect_false(is.null(m$readout_posterior))
+  expect_true(all(is.finite(m$readout_posterior$summary_df$estimate)))
+  expect_true(all(is.finite(ms$stage2_log_mls)))
+  expect_equal(ms$best_restart, which.max(ms$stage2_log_mls))
+  expect_equal(as.numeric(m$layers$children[[2]]$bias_mean$detach()$cpu())[1:2], c(0, 0), tolerance = 1e-12)
+
+  raw_edges <- 0L
+  post_edges <- 0L
+  for (i in seq_along(m$layers$children)) {
+    post_a <- as.matrix(m$layers$children[[i]]$alpha_active_path$detach()$cpu()) > 0.5
+    s1_mpm <- m$raw_state$layers[[i]]$alpha_active_path > 0.5
+    expect_true(all(post_a <= s1_mpm), info = paste("Option A layer", i))
+    raw_edges <- raw_edges + sum(s1_mpm)
+    post_edges <- post_edges + sum(post_a)
+  }
+  post_out <- as.matrix(m$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+  s1_out_mpm <- m$raw_state$out_layer$alpha_active_path > 0.5
+  expect_true(all(post_out <= s1_out_mpm), info = "Option A out_layer")
+  expect_lte(post_edges + sum(post_out), raw_edges + sum(s1_out_mpm))
+
+  sym <- extract_symbolic_mpm(m, var_names = c("x1", "x2", "x3"), simplify = TRUE)
+  expect_s3_class(sym, "lbbnn_symbolic")
+  expect_true(grepl("x1", sym$formula_str) && grepl("x2", sym$formula_str))
+})
+
+test_that("evaluate_friedman_symbolic distinguishes strict quadratic from trig surrogates and sin clutter", {
+  set.seed(1)
+  x_te <- matrix(runif(100 * 10, min = 0.05, max = 1.0), nrow = 100, ncol = 10)
+  colnames(x_te) <- paste0("x", 1:10)
+  y_clean <- 10.0 * sin(pi * x_te[, 1] * x_te[, 2]) +
+    20.0 * (x_te[, 3] - 0.5)^2 + 10.0 * x_te[, 4] + 5.0 * x_te[, 5]
+
+  r_ok <- evaluate_friedman_symbolic(
+    "-10 * sin(-pi * x1 * x2) + 5 * (2 * x3 - 1)^2 + 10 * x4 + 5 * x5",
+    y_clean, x_te
+  )
+  expect_equal(r_ok$support_recovery, 1L)
+  expect_equal(r_ok$functional_exact, 1L)
+  expect_equal(r_ok$strict_exact, 1L)
+
+  r_trig <- evaluate_friedman_symbolic(
+    "5 - 10 * sin(-pi * x1 * x2) + 5 * sin(-pi * x3) + 10 * x4 + 5 * x5",
+    y_clean, x_te
+  )
+  expect_equal(r_trig$support_recovery, 1L)
+  expect_equal(r_trig$functional_exact, 1L)
+  expect_equal(r_trig$strict_exact, 0L)
+
+  r_clutter <- evaluate_friedman_symbolic(
+    "-10 * sin(-pi * x1 * x2 + 0.01 * x2) + 5 * (2 * x3 - 1)^2 + 10 * x4 + 5 * x5",
+    y_clean, x_te
+  )
+  expect_equal(r_clutter$support_recovery, 1L)
+  expect_equal(r_clutter$functional_exact, 0L)
+  expect_equal(r_clutter$strict_exact, 0L)
+
+  r_drop <- evaluate_friedman_symbolic(
+    "-10 * sin(-pi * x1 * x2) + 10 * x4 + 5 * x5",
+    y_clean, x_te
+  )
+  expect_equal(r_drop$var_tpr, 0.8)
+  expect_equal(r_drop$support_recovery, 0L)
+  expect_equal(r_drop$functional_exact, 0L)
+  expect_equal(r_drop$strict_exact, 0L)
+})
+

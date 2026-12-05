@@ -45,6 +45,8 @@
 #' @param tau_logic Numeric scalar, temperature for smooth logic gates.
 #' @param logic_mode Character, \code{"product_tnorm"} or \code{"lukasiewicz"}.
 #' @param use_concrete Logical, whether symbolic layers use Concrete gate relaxation.
+#' @param rho_init Numeric scalar initial mean for \code{weight_rho} and \code{bias_rho}
+#'   in symbolic networks (default \code{-2.0}).
 #' @examples
 #' \donttest{
 #' if (torch_available()) {
@@ -88,7 +90,8 @@ lbbnn_net <- torch::nn_module(
                         custom_act = NULL, link = NULL, nll = NULL,
                         bias_inclusion_prob = FALSE, activations = NULL,
                         sigma_logic = 0.28, tau_logic = 5.0,
-                        logic_mode = "product_tnorm", use_concrete = TRUE) {
+                        logic_mode = "product_tnorm", use_concrete = TRUE,
+                        rho_init = -2.0) {
     self$device <- device
     self$layers <- torch::nn_module_list()
     self$problem_type <- problem_type
@@ -145,7 +148,8 @@ lbbnn_net <- torch::nn_module(
           hidden_dims = self$dims,
           device = self$device,
           bias_inclusion_prob = self$bias_inclusion_prob,
-          prev_clog_cols = prev_clog_cols
+          prev_clog_cols = prev_clog_cols,
+          rho_init = rho_init
         ))
         prev_clog_cols <- self$layers$children[[i]]$clog_rows
       } else {
@@ -180,7 +184,9 @@ lbbnn_net <- torch::nn_module(
       device = self$device,
       bias_inclusion_prob = self$bias_inclusion_prob,
       use_concrete = isTRUE(self$is_symbolic) && isTRUE(use_concrete),
-      blocked_cols = if (isTRUE(self$is_symbolic)) prev_clog_cols else integer(0)))
+      blocked_cols = if (isTRUE(self$is_symbolic)) prev_clog_cols else integer(0),
+      rho_init = if (isTRUE(self$is_symbolic)) rho_init else NULL,
+      w_init_scale = if (isTRUE(self$is_symbolic)) 0.05 else NULL))
 
     if (problem_type == "binary classification") {
       self$out <- torch::nn_sigmoid()
@@ -517,7 +523,8 @@ lbbnn_symbolic_net <- function(problem_type = "regression",
                                sigma_logic = 0.28,
                                tau_logic = 5.0,
                                logic_mode = "product_tnorm",
-                               use_concrete = TRUE) {
+                               use_concrete = TRUE,
+                               rho_init = -2.0) {
   if (missing(activations) || is.null(activations)) {
     stop("activations must be supplied for lbbnn_symbolic_net().")
   }
@@ -538,6 +545,7 @@ lbbnn_symbolic_net <- function(problem_type = "regression",
     sigma_logic = sigma_logic,
     tau_logic = tau_logic,
     logic_mode = logic_mode,
-    use_concrete = use_concrete
+    use_concrete = use_concrete,
+    rho_init = rho_init
   )
 }

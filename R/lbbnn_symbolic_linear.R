@@ -37,6 +37,8 @@
 #'   \code{"mps"}).
 #' @param bias_inclusion_prob Logical, whether bias has inclusion probabilities.
 #' @param eps Numeric stability constant, default \code{1e-6}.
+#' @param prev_clog_cols Integer vector of active incoming \code{clog} column indices.
+#' @param rho_init Numeric scalar initial mean for \code{weight_rho} and \code{bias_rho} (default \code{-2.0}).
 #' @return A \code{torch::nn_module} object of class \code{lbbnn_symbolic_linear}.
 #' @export
 lbbnn_symbolic_linear <- torch::nn_module(
@@ -59,7 +61,8 @@ lbbnn_symbolic_linear <- torch::nn_module(
                         device = "cpu",
                         bias_inclusion_prob = FALSE,
                         eps = 1e-6,
-                        prev_clog_cols = integer(0)) {
+                        prev_clog_cols = integer(0),
+                        rho_init = -2.0) {
     self$in_features <- as.integer(in_features)
     self$out_features <- as.integer(out_features)
     self$device <- device
@@ -74,6 +77,7 @@ lbbnn_symbolic_linear <- torch::nn_module(
     pcc <- as.integer(prev_clog_cols)
     pcc <- pcc[is.finite(pcc) & pcc >= 1L & pcc <= self$in_features]
     self$prev_clog_cols <- sort(unique(pcc))
+    self$rho_init <- as.numeric(rho_init)
     self$sigma_logic <- sigma_logic
     self$tau_logic <- tau_logic
     self$logic_mode <- logic_mode
@@ -118,10 +122,14 @@ lbbnn_symbolic_linear <- torch::nn_module(
     }
     self$standard_idx_t <- if (length(self$standard_rows) > 0L) {
       torch::torch_tensor(as.integer(self$standard_rows), dtype = torch::torch_long(), device = device)
-    } else NULL
+    } else {
+      NULL
+    }
     self$logic_idx_t <- if (length(self$logic_rows) > 0L) {
       torch::torch_tensor(as.integer(self$logic_rows), dtype = torch::torch_long(), device = device)
-    } else NULL
+    } else {
+      NULL
+    }
 
     # Variational parameters
     self$weight_mean <- torch::nn_parameter(
@@ -148,14 +156,16 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
     # Prior inclusion probabilities (scalar, vector, or matrix)
     if (inherits(prior_inclusion, "torch_tensor")) {
-      self$alpha_prior <- prior_inclusion$to( dtype = torch::torch_float32(), device = device)
+      self$alpha_prior <- prior_inclusion$to(dtype = torch::torch_float32(), device = device)
     } else if (is.matrix(prior_inclusion)) {
       self$alpha_prior <- torch::torch_tensor(
-        prior_inclusion, dtype = torch::torch_float32(), device = device
+        prior_inclusion,
+        dtype = torch::torch_float32(), device = device
       )
     } else if (is.numeric(prior_inclusion) && length(prior_inclusion) == self$out_features) {
       mat_p <- matrix(rep(prior_inclusion, times = self$in_features),
-                      nrow = self$out_features, ncol = self$in_features)
+        nrow = self$out_features, ncol = self$in_features
+      )
       self$alpha_prior <- torch::torch_tensor(mat_p, dtype = torch::torch_float32(), device = device)
     } else {
       self$alpha_prior <- torch::torch_zeros(self$out_features, self$in_features, device = device) +
@@ -204,6 +214,9 @@ lbbnn_symbolic_linear <- torch::nn_module(
         lam_mask[self$exp_rows, non_clog_cols] <- 0.0
         block_keep[self$exp_rows, non_clog_cols] <- 0.0
       }
+      if (!isTRUE(self$use_concrete) && length(self$exp_rows) > 0L) {
+        b_mask[self$exp_rows] <- 0.0
+      }
     }
 
     self$has_blocked_entries <- any(block_keep < 0.5)
@@ -216,18 +229,23 @@ lbbnn_symbolic_linear <- torch::nn_module(
     self$last_domain_loss <- torch::torch_tensor(0.0, device = device)
     self$reset_parameters()
   },
-
   reset_parameters = function() {
     torch::with_no_grad({
       torch::nn_init_uniform_(self$weight_mean, -0.1, 0.1)
-      torch::nn_init_normal_(self$weight_rho, mean = -2.0, std = 0.2)
+      torch::nn_init_normal_(self$weight_rho, mean = self$rho_init, std = 0.2)
       torch::nn_init_uniform_(self$bias_mean, -0.05, 0.05)
-      torch::nn_init_normal_(self$bias_rho, mean = -2.0, std = 0.2)
+      torch::nn_init_normal_(self$bias_rho, mean = self$rho_init, std = 0.2)
       torch::nn_init_uniform_(self$lambda_l, self$density_init[1], self$density_init[2])
 
       # Initialize exp biases at 0.0 (monomial scale absorbs into readout)
       if (length(self$exp_rows) > 0L) {
-        self$bias_mean[self$exp_rows]$fill_(0.0)
+        if (isTRUE(self$use_concrete)) {
+          self$bias_mean[self$exp_rows]$fill_(0.0)
+        } else {
+          for (r_idx in self$exp_rows) {
+            self$bias_mean[r_idx]$fill_(0.0)
+          }
+        }
       }
 
       # Initialize sin/cos weights with fan-in scaled uniform [-1/sqrt(d_in), 1/sqrt(d_in)]
@@ -253,9 +271,9 @@ lbbnn_symbolic_linear <- torch::nn_module(
           )
         }
         b_poly <- stats::runif(length(poly_rows), min = -0.5, max = 0.5)
-        self$bias_mean[poly_rows]$copy_(
-          torch::torch_tensor(b_poly, dtype = torch::torch_float32(), device = self$device)
-        )
+        for (k in seq_along(poly_rows)) {
+          self$bias_mean[poly_rows[k]]$fill_(b_poly[k])
+        }
       }
 
       # Initialize logic neurons in the high-gradient region so literal signs can freely polarize to +/- 1
@@ -272,7 +290,6 @@ lbbnn_symbolic_linear <- torch::nn_module(
     })
     self$enforce_constraints()
   },
-
   enforce_constraints = function() {
     torch::with_no_grad({
       if (isTRUE(self$has_blocked_entries)) {
@@ -299,50 +316,55 @@ lbbnn_symbolic_linear <- torch::nn_module(
           self$bias_rho[r_idx]$fill_(-10.0)
         }
       }
+      if (!isTRUE(self$use_concrete) && length(self$prev_clog_cols) > 0L && length(self$exp_rows) > 0L) {
+        for (r_idx in self$exp_rows) {
+          self$bias_mean[r_idx]$fill_(0.0)
+          self$bias_rho[r_idx]$fill_(-10.0)
+        }
+      }
     })
   },
-
   mask_frozen_grads = function() {
     torch::with_no_grad({
       if (!is.null(self$weight_mean$grad) &&
-          length(dim(self$weight_mean$grad)) > 0L) {
+        length(dim(self$weight_mean$grad)) > 0L) {
         self$weight_mean$grad$mul_(self$weight_grad_mask)
       }
       if (!is.null(self$weight_rho$grad) &&
-          length(dim(self$weight_rho$grad)) > 0L) {
+        length(dim(self$weight_rho$grad)) > 0L) {
         self$weight_rho$grad$mul_(self$weight_grad_mask)
       }
       if (!is.null(self$bias_mean$grad) &&
-          length(dim(self$bias_mean$grad)) > 0L) {
+        length(dim(self$bias_mean$grad)) > 0L) {
         self$bias_mean$grad$mul_(self$bias_grad_mask)
       }
       if (!is.null(self$bias_rho$grad) &&
-          length(dim(self$bias_rho$grad)) > 0L) {
+        length(dim(self$bias_rho$grad)) > 0L) {
         self$bias_rho$grad$mul_(self$bias_grad_mask)
       }
       if (!is.null(self$lambda_l$grad) &&
-          length(dim(self$lambda_l$grad)) > 0L) {
+        length(dim(self$lambda_l$grad)) > 0L) {
         self$lambda_l$grad$mul_(self$lambda_grad_mask)
       }
       if (isTRUE(self$debias_mode)) {
         if (!is.null(self$weight_mean$grad) &&
-            length(dim(self$weight_mean$grad)) > 0L) {
+          length(dim(self$weight_mean$grad)) > 0L) {
           self$weight_mean$grad$mul_(self$alpha_active_path * self$weight_grad_mask)
         }
         if (!is.null(self$weight_rho$grad) &&
-            length(dim(self$weight_rho$grad)) > 0L) {
+          length(dim(self$weight_rho$grad)) > 0L) {
           self$weight_rho$grad$zero_()
         }
         if (!is.null(self$bias_rho$grad) &&
-            length(dim(self$bias_rho$grad)) > 0L) {
+          length(dim(self$bias_rho$grad)) > 0L) {
           self$bias_rho$grad$zero_()
         }
         if (!is.null(self$lambda_l$grad) &&
-            length(dim(self$lambda_l$grad)) > 0L) {
+          length(dim(self$lambda_l$grad)) > 0L) {
           self$lambda_l$grad$zero_()
         }
         if (!is.null(self$bias_mean$grad) &&
-            length(dim(self$bias_mean$grad)) > 0L) {
+          length(dim(self$bias_mean$grad)) > 0L) {
           active_row_mask <- (torch::torch_sum(self$alpha_active_path, dim = 2) > 0)$to(
             dtype = torch::torch_float32()
           )
@@ -351,7 +373,6 @@ lbbnn_symbolic_linear <- torch::nn_module(
       }
     })
   },
-
   sample_gate = function(MPM = FALSE) {
     self$alpha <- torch::torch_sigmoid(self$lambda_l)
     if (isTRUE(self$debias_mode) || isTRUE(MPM)) {
@@ -368,7 +389,6 @@ lbbnn_symbolic_linear <- torch::nn_module(
     }
     torch::torch_bernoulli(torch::torch_clamp(self$alpha, min = 0.0, max = 1.0)) * self$lambda_grad_mask
   },
-
   forward = function(input, MPM = FALSE) {
     if (length(dim(input)) == 1L) {
       input <- input$unsqueeze(1)
@@ -381,7 +401,8 @@ lbbnn_symbolic_linear <- torch::nn_module(
     self$bias_sigma <- torch::torch_log1p(torch::torch_exp(self$bias_rho))
     self$last_domain_loss <- torch::torch_tensor(0.0, device = self$device)
 
-    gate_mat <- self$sample_gate(MPM = MPM)
+    need_gate <- isTRUE(MPM) || isTRUE(self$debias_mode) || isTRUE(self$use_concrete) || length(self$logic_rows) > 0L
+    gate_mat <- if (need_gate) self$sample_gate(MPM = MPM) else NULL
     out_chunks <- vector("list", length(self$op_groups))
 
     for (g_idx in seq_along(self$op_groups)) {
@@ -406,7 +427,6 @@ lbbnn_symbolic_linear <- torch::nn_module(
         } else {
           out_chunks[[g_idx]] <- log_x
         }
-
       } else if (op_spec$type == "logic") {
         w_mean_sub <- self$weight_mean$index_select(1L, idx_t)
         w_sig_sub <- self$weight_sigma$index_select(1L, idx_t)
@@ -414,24 +434,24 @@ lbbnn_symbolic_linear <- torch::nn_module(
 
         if (isTRUE(self$debias_mode) || isTRUE(MPM)) {
           out_chunks[[g_idx]] <- op_spec$forward(
-            input, weight = w_mean_sub, gate = g_sub, MPM = TRUE,
+            input,
+            weight = w_mean_sub, gate = g_sub, MPM = TRUE,
             tau_L = self$tau_logic, mode = self$logic_mode, eps = self$eps
           )
         } else {
           w_sub <- w_mean_sub + w_sig_sub * torch::torch_randn_like(w_sig_sub)
           out_chunks[[g_idx]] <- op_spec$forward(
-            input, weight = w_sub, gate = g_sub, MPM = FALSE,
+            input,
+            weight = w_sub, gate = g_sub, MPM = FALSE,
             tau_L = self$tau_logic, mode = self$logic_mode, eps = self$eps
           )
         }
-
       } else {
         # Standard unary / algebraic symbolic operators
         w_mean_sub <- self$weight_mean$index_select(1L, idx_t)
         w_sig_sub <- self$weight_sigma$index_select(1L, idx_t)
         b_mean_sub <- self$bias_mean$index_select(1L, idx_t)
         b_sig_sub <- self$bias_sigma$index_select(1L, idx_t)
-        g_sub <- gate_mat$index_select(1L, idx_t)
 
         if (isTRUE(self$debias_mode)) {
           w_eff <- w_mean_sub * self$alpha_active_path$index_select(1L, idx_t)
@@ -443,22 +463,39 @@ lbbnn_symbolic_linear <- torch::nn_module(
             b_samp <- b_mean_sub
           } else {
             w_samp <- torch::torch_normal(w_mean_sub, w_sig_sub)
-            b_samp <- torch::torch_normal(b_mean_sub, b_sig_sub)
+            b_samp <- torch::torch_normal(b_mean_sub, b_sig_sub) * self$bias_grad_mask$index_select(1L, idx_t)
           }
           w_eff <- w_samp * self$alpha_active_path$index_select(1L, idx_t)
           if (self$bias_inclusion_prob) {
             b_samp <- b_samp * (self$bias_alpha$index_select(1L, idx_t) > 0.5)
           }
           z_sub <- torch::torch_matmul(input, torch::torch_t(w_eff)) + b_samp
-        } else {
+        } else if (isTRUE(self$use_concrete)) {
           # Direct pathwise Gaussian weight reparameterization paired with Concrete/Bernoulli gates
+          g_sub <- gate_mat$index_select(1L, idx_t)
           w_samp <- w_mean_sub + w_sig_sub * torch::torch_randn_like(w_sig_sub)
-          b_samp <- b_mean_sub + b_sig_sub * torch::torch_randn_like(b_sig_sub)
+          b_samp <- b_mean_sub + (b_sig_sub * torch::torch_randn_like(b_sig_sub)) * self$bias_grad_mask$index_select(1L, idx_t)
           w_eff <- w_samp * g_sub
           if (self$bias_inclusion_prob) {
             b_samp <- b_samp * self$bias_alpha$index_select(1L, idx_t)
           }
           z_sub <- torch::torch_matmul(input, torch::torch_t(w_eff)) + b_samp
+        } else {
+          alpha_sub <- self$alpha$index_select(1L, idx_t)
+          e_w <- w_mean_sub * alpha_sub
+          var_w <- alpha_sub * (w_sig_sub^2 + (1.0 - alpha_sub) * w_mean_sub^2)
+          if (self$bias_inclusion_prob) {
+            b_alp <- self$bias_alpha$index_select(1L, idx_t)
+            e_b_alpha <- b_mean_sub * b_alp
+            var_b_alpha <- b_alp * (b_sig_sub^2 + (1.0 - b_alp) * b_mean_sub^2)
+          } else {
+            e_b_alpha <- b_mean_sub
+            b_mask_sub <- self$bias_grad_mask$index_select(1L, idx_t)
+            var_b_alpha <- (b_sig_sub^2) * b_mask_sub
+          }
+          e_b <- torch::torch_matmul(input, torch::torch_t(e_w)) + e_b_alpha
+          var_b <- torch::torch_matmul(input^2, torch::torch_t(var_w)) + var_b_alpha
+          z_sub <- e_b + torch::torch_sqrt(var_b + 1e-12) * torch::torch_randn_like(var_b)
         }
 
         if (op_name == "exp") {
@@ -473,7 +510,6 @@ lbbnn_symbolic_linear <- torch::nn_module(
     }
     torch::torch_cat(out_chunks, dim = 2)
   },
-
   kl_div = function() {
     self$alpha <- torch::torch_sigmoid(self$lambda_l) * self$lambda_grad_mask
     self$weight_sigma <- torch::torch_log1p(torch::torch_exp(self$weight_rho))
@@ -508,8 +544,9 @@ lbbnn_symbolic_linear <- torch::nn_module(
       b_s <- self$bias_sigma$index_select(1L, idx_t)
       b_mp <- self$bias_mean_prior$index_select(1L, idx_t)
       b_sp <- self$bias_sigma_prior$index_select(1L, idx_t)
+      b_mask_s <- self$bias_grad_mask$index_select(1L, idx_t)
       kl_bias_s <- torch::torch_sum(
-        torch::torch_log(b_sp / b_s) - 0.5 + (b_s^2 + (b_m - b_mp)^2) / (2.0 * b_sp^2)
+        (torch::torch_log(b_sp / b_s) - 0.5 + (b_s^2 + (b_m - b_mp)^2) / (2.0 * b_sp^2)) * b_mask_s
       )
       total_kl <- total_kl + kl_bias_s
     }

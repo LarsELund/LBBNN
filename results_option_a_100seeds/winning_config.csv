@@ -1,0 +1,4 @@
+"config_id","burnin_frac","kl_warmup_frac","std","lambda_lr_mult","eligible","composite_score","friedman_var_tpr","mean_support_recovery","mean_post_edges","kepler_exact","kepler_real_exact","friedman_strict_exact","friedman_func_exact","sindy_exact","gate1_passed"
+"C0",0,0.3,5,2.5,TRUE,0.8,0.96,0.85,8.75,1,0.6,0.6,0.8,1,FALSE
+"C1",0.15,0.35,5,2.5,FALSE,0.7,1,0.85,9.15,0.6,0.4,0.8,0.8,1,FALSE
+"C2b",0.08,0.3,5,2.5,FALSE,0.75,1,0.9,8.8,0.6,0.6,0.8,0.8,1,FALSE

@@ -279,8 +279,19 @@ compute_mpm_bic <- function(LBBNN, x_ten, y_ten, k_eff, out_row = NULL, include_
 #'   Stage-1 MPM subspace \eqn{\mathcal{M}_{\text{MPM}}}:
 #'   \code{"laplace_nig_subspace"} (symbolic duplicate-path consolidation +
 #'   exact conjugate NIG / Laplace marginal-likelihood selection strictly on
-#'   \eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"}, or
-#'   \code{"variational_readout_prune"}.
+#'   \eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"},
+#'   \code{"fixed_mask_map"} (fixed-mask continuous MAP + conjugate Laplace readout
+#'   without structural pruning), \code{"none"} (raw deterministic Stage-1 MPM with
+#'   zero post-training), or \code{"unified_laplace_prune"} (single-prior,
+#'   heuristic-free top-down greedy Laplace pruning + bottom-up Farey formatting).
+#' @param burnin_frac Numeric fraction of warmup epochs held at \eqn{\beta_{\text{KL}} = 0}.
+#' @param lr_schedule Character Stage-1 learning-rate schedule:
+#'   \code{"constant"} (default) or \code{"cosine"} (70\% constant then cosine
+#'   decay to \code{0.1 * lr} on weight/scale parameters).
+#' @param lambda_lr_mult Numeric multiplier applied to the inclusion logit learning
+#'   rate (\code{lambda_l}, \code{bias_lambda_l}) relative to \code{lr} (default \code{1.0}).
+#' @param elbo_mc_draws Integer number of Monte Carlo forward passes used to
+#'   evaluate end-of-Stage-1 ELBO (default \code{20L}).
 #' @param verbose Logical, whether to print progress messages (default \code{FALSE}).
 #' @return Invisibly returns a list with Stage 1 & Stage 2 loss histories,
 #'   active path densities, ELBO, rational snapping summary, and readout posteriors.
@@ -308,12 +319,16 @@ train_symbolic_lbbnn <- function(epochs,
                                  var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
                                  oracle_sigma = NULL,
                                  rho_sigma = 0.10,
-                                 post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune"),
+                                 post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none", "unified_laplace_prune"),
                                  verbose = FALSE,
-                                 burnin_frac = 0.35) {
+                                 burnin_frac = 0.35,
+                                 lr_schedule = c("constant", "cosine"),
+                                 elbo_mc_draws = 20L,
+                                 lambda_lr_mult = 1.0) {
   debias_optimizer <- match.arg(debias_optimizer)
   var_mode <- match.arg(var_mode)
   post_mode <- match.arg(post_mode)
+  lr_schedule <- match.arg(lr_schedule)
 
   start_time <- base::proc.time()
   s1 <- run_stage1_vi(
@@ -322,7 +337,9 @@ train_symbolic_lbbnn <- function(epochs,
     tau_start = tau_start, tau_end = tau_end,
     lambda_domain = lambda_domain, max_grad_norm = max_grad_norm,
     var_mode = var_mode, oracle_sigma = oracle_sigma, rho_sigma = rho_sigma,
-    verbose = verbose, burnin_frac = burnin_frac
+    verbose = verbose, burnin_frac = burnin_frac,
+    lr_schedule = lr_schedule, elbo_mc_draws = elbo_mc_draws,
+    lambda_lr_mult = lambda_lr_mult
   )
   s2 <- run_stage2_post(
     LBBNN = LBBNN, train_dl = train_dl, val_dl = val_dl, device = device,
@@ -519,6 +536,8 @@ count_model_k_eff <- function(LBBNN) {
 #'   \code{\link{lbbnn_net}} / \code{\link{lbbnn_symbolic_net}} instance.
 #' @param n_restarts Integer number of independent chains (default \code{3L}).
 #' @param seed Integer base seed (sub-seeds \code{seed * 100 + k}).
+#' @param select_by Character restart selection criterion: \code{"stage2_laplace"}
+#'   (default) or \code{"stage1_elbo"}.
 #' @inheritParams train_symbolic_lbbnn
 #' @return Invisibly returns a list with \code{model}, \code{fit},
 #'   \code{best_restart}, \code{stage1_elbos}, \code{stage2_bics}, and
@@ -549,12 +568,18 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
                                           var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
                                           oracle_sigma = NULL,
                                           rho_sigma = 0.10,
-                                          post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune"),
+                                          post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none", "unified_laplace_prune"),
                                           verbose = FALSE,
-                                          burnin_frac = 0.35) {
+                                          burnin_frac = 0.35,
+                                          lr_schedule = c("constant", "cosine"),
+                                          elbo_mc_draws = 20L,
+                                          select_by = c("stage2_laplace", "stage1_elbo"),
+                                          lambda_lr_mult = 1.0) {
   debias_optimizer <- match.arg(debias_optimizer)
   var_mode <- match.arg(var_mode)
   post_mode <- match.arg(post_mode)
+  lr_schedule <- match.arg(lr_schedule)
+  select_by <- match.arg(select_by)
   n_restarts <- max(1L, as.integer(n_restarts))
 
   t_start <- base::proc.time()
@@ -576,7 +601,9 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
       tau_start = tau_start, tau_end = tau_end,
       lambda_domain = lambda_domain, max_grad_norm = max_grad_norm,
       var_mode = var_mode, oracle_sigma = oracle_sigma, rho_sigma = rho_sigma,
-      verbose = verbose, burnin_frac = burnin_frac, train_full = train_full
+      verbose = verbose, burnin_frac = burnin_frac, train_full = train_full,
+      lr_schedule = lr_schedule, elbo_mc_draws = elbo_mc_draws,
+      lambda_lr_mult = lambda_lr_mult
     )
     s2_k <- run_stage2_post(
       LBBNN = m_k, train_dl = train_full, val_dl = val_dl, device = device,
@@ -591,7 +618,7 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
 
     elbo_k <- if (is.finite(m_k$stage1_elbo)) m_k$stage1_elbo else -Inf
     if (m_k$problem_type == "regression") {
-      k_eff_k <- count_model_k_eff(m_k)
+      k_eff_k <- if (identical(post_mode, "unified_laplace_prune")) count_unified_k_eff(m_k) else count_model_k_eff(m_k)
       bic_k <- compute_mpm_bic(m_k, train_full$x, train_full$y, k_eff = k_eff_k)$bic
       log_ml_k <- if (is.finite(bic_k)) -0.5 * bic_k else -Inf
     } else {
@@ -608,8 +635,20 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
     has_act[k] <- as.numeric(torch::torch_sum(m_k$out_layer$alpha_active_path)$cpu()) > 0
   }
 
-  pool_idx <- if (any(has_act & is.finite(log_mls))) which(has_act & is.finite(log_mls)) else seq_len(n_restarts)
-  best_k <- pool_idx[which.max(log_mls[pool_idx])]
+  if (select_by == "stage1_elbo") {
+    valid_s1 <- has_act & is.finite(elbos)
+    pool_idx <- if (any(valid_s1)) {
+      which(valid_s1)
+    } else if (any(is.finite(elbos))) {
+      which(is.finite(elbos))
+    } else {
+      seq_len(n_restarts)
+    }
+    best_k <- pool_idx[which.max(elbos[pool_idx])]
+  } else {
+    pool_idx <- if (any(has_act & is.finite(log_mls))) which(has_act & is.finite(log_mls)) else seq_len(n_restarts)
+    best_k <- pool_idx[which.max(log_mls[pool_idx])]
+  }
   best_model <- cands[[best_k]]$model
   best_s1 <- cands[[best_k]]$s1
   s2 <- cands[[best_k]]$s2
@@ -660,8 +699,12 @@ run_stage1_vi <- function(epochs,
                           rho_sigma = 0.10,
                           verbose = FALSE,
                           burnin_frac = 0.35,
-                          train_full = NULL) {
+                          train_full = NULL,
+                          lr_schedule = c("constant", "cosine"),
+                          elbo_mc_draws = 20L,
+                          lambda_lr_mult = 1.0) {
   var_mode <- match.arg(var_mode)
+  lr_schedule <- match.arg(lr_schedule)
   q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
   LBBNN$set_debias_mode(FALSE, deterministic_mpm = FALSE)
   LBBNN$enforce_constraints()
@@ -696,16 +739,46 @@ run_stage1_vi <- function(epochs,
     sigma2_hat <- rep(0.5, q_out)
   }
 
-  opt <- torch::optim_adam(LBBNN$parameters, lr = lr)
+  p_names <- names(LBBNN$parameters)
+  lam_mask_p <- if (!is.null(p_names)) grepl("lambda", p_names) else rep(FALSE, length(LBBNN$parameters))
+  weight_params <- unname(LBBNN$parameters[!lam_mask_p])
+  lambda_params <- unname(LBBNN$parameters[lam_mask_p])
+  lr_lam_base <- lr * as.numeric(lambda_lr_mult)
+  has_two_groups <- (length(weight_params) > 0L && length(lambda_params) > 0L)
+  opt <- if (has_two_groups) {
+    torch::optim_adam(list(
+      list(params = weight_params, lr = lr),
+      list(params = lambda_params, lr = lr_lam_base)
+    ))
+  } else {
+    torch::optim_adam(LBBNN$parameters, lr = lr)
+  }
   losses <- numeric(epochs)
   densities <- numeric(epochs)
   warmup_steps <- max(1L, as.integer(floor(kl_warmup_frac * epochs)))
   n_batches <- if (isTRUE(use_full_batch) || bs >= n_tr_int) 1L else as.integer(ceiling(n_tr_int / bs))
   burnin_steps <- if (var_mode %in% c("jeffreys_ema", "jeffreys_profile")) as.integer(floor(burnin_frac * warmup_steps)) else 0L
   ramp_end_step <- warmup_steps
+  decay_start <- as.integer(floor(0.70 * epochs))
   eps_sigma2 <- 1e-8
 
   for (epoch in seq_len(epochs)) {
+    if (lr_schedule == "cosine" && epoch > decay_start && epochs > decay_start) {
+      prog <- (epoch - decay_start) / max(1.0, as.numeric(epochs - decay_start))
+      lr_w_t <- (0.1 * lr) + 0.5 * (0.9 * lr) * (1.0 + cos(pi * prog))
+      lr_l_t <- (0.5 * lr_lam_base) + 0.5 * (0.5 * lr_lam_base) * (1.0 + cos(pi * prog))
+    } else {
+      lr_w_t <- lr
+      lr_l_t <- lr_lam_base
+    }
+    if (has_two_groups) {
+      opt$param_groups[[1]]$lr <- lr_w_t
+      opt$param_groups[[2]]$lr <- lr_l_t
+    } else {
+      for (pg_i in seq_along(opt$param_groups)) {
+        opt$param_groups[[pg_i]]$lr <- lr_w_t
+      }
+    }
     beta_kl <- if (epoch <= burnin_steps) {
       0.0
     } else {
@@ -845,7 +918,7 @@ run_stage1_vi <- function(epochs,
       } else {
         train_full$y
       }
-      mc_draws <- 5L
+      mc_draws <- max(1L, as.integer(elbo_mc_draws))
       mse_sum_vec <- numeric(q_out)
       nll_sum <- 0.0
       for (s_mc in seq_len(mc_draws)) {
@@ -912,6 +985,7 @@ run_stage1_vi <- function(epochs,
       alpha_active_path = as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu())
     )
   )
+  LBBNN$raw_mpm_snapshot <- snapshot_mpm_state(LBBNN)
 
   list(loss = losses, density = densities, sigma2_hat = sigma2_hat)
 }
@@ -938,6 +1012,30 @@ run_stage2_post <- function(LBBNN,
                             verbose = FALSE) {
   q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
   train_full <- extract_dl_tensors(train_dl, device = device)
+  if (identical(post_mode, "none")) {
+    LBBNN$set_debias_mode(FALSE, deterministic_mpm = TRUE)
+    LBBNN$debiased_state <- list(
+      layers = lapply(LBBNN$raw_state$layers, function(l_st) {
+        list(weight_mean = l_st$weight_mean, bias_mean = l_st$bias_mean)
+      }),
+      out_layer = list(
+        weight_mean = LBBNN$raw_state$out_layer$weight_mean,
+        bias_mean = LBBNN$raw_state$out_layer$bias_mean
+      )
+    )
+    LBBNN$presnap_state <- snapshot_mpm_state(LBBNN)
+    LBBNN$readout_posterior <- NULL
+    torch::with_no_grad({
+      if (q_out == 1L) {
+        LBBNN$y <- as.numeric(train_full$y$cpu())
+        LBBNN$r <- as.numeric(LBBNN(train_full$x, MPM = TRUE)$squeeze(dim = 2L)$cpu())
+      } else {
+        LBBNN$y <- as.matrix(train_full$y$cpu())
+        LBBNN$r <- as.matrix(LBBNN(train_full$x, MPM = TRUE)$cpu())
+      }
+    })
+    return(list(debias_loss = numeric(0), snapped_rationals = list()))
+  }
   val_full <- if (is.null(val_dl)) train_full else extract_dl_tensors(val_dl, device = device)
   n_tr_full <- as.numeric(train_full$n)
   y_tr_mat <- if (q_out == 1L) matrix(as.numeric(train_full$y$cpu()), ncol = 1L) else as.matrix(train_full$y$cpu())
@@ -946,6 +1044,20 @@ run_stage2_post <- function(LBBNN,
 
   # Stage 2A: Strictly freeze Stage-1 MPM mask & polarize active logic literals
   LBBNN$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+
+  if (identical(post_mode, "unified_laplace_prune")) {
+    torch::with_no_grad({
+      for (l_i in seq_along(LBBNN$layers$children)) {
+        l_obj <- LBBNN$layers$children[[l_i]]
+        if (!is.null(l_obj$bias_grad_mask)) {
+          l_obj$bias_active <- as.numeric(l_obj$bias_grad_mask$detach()$cpu()) > 0.5
+        } else {
+          l_obj$bias_active <- rep(TRUE, as.integer(l_obj$out_features))
+        }
+      }
+      LBBNN$out_layer$bias_active <- rep(TRUE, q_out)
+    })
+  }
 
   torch::with_no_grad({
     for (l in LBBNN$layers$children) {
@@ -963,31 +1075,33 @@ run_stage2_post <- function(LBBNN,
   })
 
   # Deduplicate identical active logic_and/logic_or neurons strictly within M_MPM
-  torch::with_no_grad({
-    for (l_idx in seq_along(LBBNN$layers$children)) {
-      l <- LBBNN$layers$children[[l_idx]]
-      if (!is.null(l$logic_rows) && length(l$logic_rows) > 1L) {
-        act_mat <- as.matrix(l$alpha_active_path$cpu())
-        w_mat <- as.matrix(l$weight_mean$cpu())
-        seen_sigs <- character(0)
-        for (r in l$logic_rows) {
-          active_cols <- which(act_mat[r, ] > 0.5)
-          if (length(active_cols) == 0L) next
-          sig <- paste0(l$act_vec[r], ":", paste0(active_cols, "=", sign(w_mat[r, active_cols]), collapse = ","))
-          if (sig %in% seen_sigs) {
-            l$alpha_active_path[r, ]$fill_(0.0)
-            if (l_idx == length(LBBNN$layers$children)) {
-              LBBNN$out_layer$alpha_active_path[, r]$fill_(0.0)
+  if (!(post_mode %in% c("fixed_mask_map", "unified_laplace_prune"))) {
+    torch::with_no_grad({
+      for (l_idx in seq_along(LBBNN$layers$children)) {
+        l <- LBBNN$layers$children[[l_idx]]
+        if (!is.null(l$logic_rows) && length(l$logic_rows) > 1L) {
+          act_mat <- as.matrix(l$alpha_active_path$cpu())
+          w_mat <- as.matrix(l$weight_mean$cpu())
+          seen_sigs <- character(0)
+          for (r in l$logic_rows) {
+            active_cols <- which(act_mat[r, ] > 0.5)
+            if (length(active_cols) == 0L) next
+            sig <- paste0(l$act_vec[r], ":", paste0(active_cols, "=", sign(w_mat[r, active_cols]), collapse = ","))
+            if (sig %in% seen_sigs) {
+              l$alpha_active_path[r, ]$fill_(0.0)
+              if (l_idx == length(LBBNN$layers$children)) {
+                LBBNN$out_layer$alpha_active_path[, r]$fill_(0.0)
+              }
+            } else {
+              seen_sigs <- c(seen_sigs, sig)
             }
-          } else {
-            seen_sigs <- c(seen_sigs, sig)
           }
         }
       }
-    }
-  })
+    })
 
-  consolidate_id_into_readout(LBBNN)
+    consolidate_id_into_readout(LBBNN)
+  }
 
   s2_scale_vec <- if (var_mode %in% c("oracle", "jeffreys_ema", "jeffreys_profile")) sigma2_hat else y_var_vec
   inv_2s2_deb <- torch::torch_tensor(0.5 / pmax(s2_scale_vec, 1e-8), dtype = torch::torch_float32(), device = device)
@@ -1027,6 +1141,14 @@ run_stage2_post <- function(LBBNN,
       }
     }
     l2_pen <- l2_pen + torch::torch_sum((LBBNN$out_layer$weight_mean * LBBNN$out_layer$alpha_active_path)^2)
+    if (identical(post_mode, "unified_laplace_prune")) {
+      b_out_act <- if (!is.null(LBBNN$out_layer$bias_active)) {
+        torch::torch_tensor(as.numeric(LBBNN$out_layer$bias_active), dtype = torch::torch_float32(), device = device)
+      } else {
+        torch::torch_ones(q_out, device = device)
+      }
+      l2_pen <- l2_pen + torch::torch_sum((LBBNN$out_layer$bias_mean * b_out_act)^2)
+    }
     loss_fit + (0.5 / (n_tr_full * (prior_sd_post^2))) * l2_pen
   }
 
@@ -1068,12 +1190,121 @@ run_stage2_post <- function(LBBNN,
     }
   }
 
-  absorb_exp_biases(LBBNN)
-  consolidate_id_into_readout(LBBNN)
+  if (!identical(post_mode, "unified_laplace_prune")) {
+    absorb_exp_biases(LBBNN)
+  }
+  if (!(post_mode %in% c("fixed_mask_map", "unified_laplace_prune"))) {
+    consolidate_id_into_readout(LBBNN)
+  }
 
   # Stage 2 post-training mode dispatch strictly within M_MPM
   snapped_records <- list()
-  if (post_mode == "variational_only") {
+  if (identical(post_mode, "unified_laplace_prune")) {
+    if (identical(LBBNN$problem_type, "regression")) {
+      prune_dead_paths_bidirectional(LBBNN)
+      refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      prune_top_down_laplace(
+        LBBNN = LBBNN,
+        train_full = train_full,
+        prior_sd_post = prior_sd_post,
+        eval_debias_loss = eval_debias_loss,
+        lbfgs_steps = 50L,
+        top_k_refit = 6L
+      )
+      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 100L)
+      post_train_laplace(
+        LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
+        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+      )
+    }
+    LBBNN$debiased_state <- list(
+      layers = lapply(LBBNN$layers$children, function(l) {
+        list(weight_mean = as.matrix(l$weight_mean$detach()$cpu()), bias_mean = as.numeric(l$bias_mean$detach()$cpu()))
+      }),
+      out_layer = list(
+        weight_mean = as.matrix(LBBNN$out_layer$weight_mean$detach()$cpu()),
+        bias_mean = as.numeric(LBBNN$out_layer$bias_mean$detach()$cpu())
+      )
+    )
+    LBBNN$presnap_state <- snapshot_mpm_state(LBBNN)
+    if (isTRUE(snap_rationals) && isTRUE(LBBNN$is_symbolic) && identical(LBBNN$problem_type, "regression")) {
+      snapped_records <- snap_bottom_up_laplace(
+        LBBNN = LBBNN,
+        train_full = train_full,
+        prior_sd_post = prior_sd_post,
+        eval_debias_loss = eval_debias_loss,
+        snap_tol = snap_tol,
+        delta_bic_cutoff = delta_bic_cutoff,
+        polish_steps = 40L,
+        verbose = verbose
+      )
+      post_train_laplace(
+        LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
+        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+      )
+    }
+    if (!is.null(LBBNN$raw_state)) {
+      for (l_i in seq_along(LBBNN$layers$children)) {
+        m_now <- as.matrix(LBBNN$layers$children[[l_i]]$alpha_active_path$detach()$cpu()) > 0.5
+        m_raw <- LBBNN$raw_state$layers[[l_i]]$alpha_active_path > 0.5
+        if (!all(m_now <= m_raw)) {
+          stop(sprintf("unified_laplace_prune violated strict MPM nesting at hidden layer %d", l_i))
+        }
+      }
+      out_now <- as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+      out_raw <- LBBNN$raw_state$out_layer$alpha_active_path > 0.5
+      if (!all(out_now <= out_raw)) {
+        stop("unified_laplace_prune violated strict MPM nesting at out_layer")
+      }
+    }
+  } else if (post_mode == "fixed_mask_map") {
+    if (LBBNN$problem_type == "regression") {
+      post_train_laplace(
+        LBBNN = LBBNN, train_dl = train_full, val_dl = val_full,
+        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+      )
+    }
+    LBBNN$debiased_state <- list(
+      layers = lapply(LBBNN$layers$children, function(l) {
+        list(weight_mean = as.matrix(l$weight_mean$detach()$cpu()), bias_mean = as.numeric(l$bias_mean$detach()$cpu()))
+      }),
+      out_layer = list(
+        weight_mean = as.matrix(LBBNN$out_layer$weight_mean$detach()$cpu()),
+        bias_mean = as.numeric(LBBNN$out_layer$bias_mean$detach()$cpu())
+      )
+    )
+    LBBNN$presnap_state <- snapshot_mpm_state(LBBNN)
+    if (isTRUE(snap_rationals) && isTRUE(LBBNN$is_symbolic) && LBBNN$problem_type == "regression") {
+      snapped_records <- snap_rational_exponents(
+        LBBNN = LBBNN, train_full = train_full, val_full = val_full,
+        snap_tol = snap_tol, delta_bic_cutoff = delta_bic_cutoff,
+        eval_debias_loss = eval_debias_loss, allow_zero_snap = FALSE, verbose = verbose
+      )
+      post_train_laplace(
+        LBBNN = LBBNN, train_dl = train_full, val_dl = val_full,
+        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+      )
+    }
+    # Assert zero structural pruning under fixed_mask_map
+    if (!is.null(LBBNN$raw_state)) {
+      for (l_i in seq_along(LBBNN$layers$children)) {
+        m_now <- as.matrix(LBBNN$layers$children[[l_i]]$alpha_active_path$detach()$cpu()) > 0.5
+        m_raw <- LBBNN$raw_state$layers[[l_i]]$alpha_active_path > 0.5
+        if (!identical(m_now, m_raw)) {
+          stop(sprintf("fixed_mask_map mutated hidden layer %d alpha_active_path", l_i))
+        }
+      }
+      out_now <- as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+      out_raw <- LBBNN$raw_state$out_layer$alpha_active_path > 0.5
+      if (!identical(out_now, out_raw)) {
+        stop("fixed_mask_map mutated out_layer alpha_active_path")
+      }
+    }
+  } else if (post_mode == "variational_only") {
     LBBNN$debiased_state <- list(
       layers = lapply(LBBNN$layers$children, function(l) {
         list(weight_mean = as.matrix(l$weight_mean$detach()$cpu()), bias_mean = as.numeric(l$bias_mean$detach()$cpu()))
@@ -1618,13 +1849,16 @@ snapshot_mpm_state <- function(LBBNN) {
         bias_mean = l$bias_mean$detach()$clone(),
         alpha_active_path = l$alpha_active_path$detach()$clone(),
         weight_grad_mask = if (!is.null(l$weight_grad_mask)) l$weight_grad_mask$detach()$clone() else NULL,
-        bias_grad_mask = if (!is.null(l$bias_grad_mask)) l$bias_grad_mask$detach()$clone() else NULL
+        bias_grad_mask = if (!is.null(l$bias_grad_mask)) l$bias_grad_mask$detach()$clone() else NULL,
+        bias_active = if (!is.null(l$bias_active)) l$bias_active else NULL,
+        snapped_rationals = if (!is.null(l$snapped_rationals)) l$snapped_rationals else list()
       )
     }),
     out_weight_mean = LBBNN$out_layer$weight_mean$detach()$clone(),
     out_bias_mean = LBBNN$out_layer$bias_mean$detach()$clone(),
     out_alpha_active_path = LBBNN$out_layer$alpha_active_path$detach()$clone(),
-    out_bias_active = if (!is.null(LBBNN$out_layer$bias_active)) LBBNN$out_layer$bias_active else NULL
+    out_bias_active = if (!is.null(LBBNN$out_layer$bias_active)) LBBNN$out_layer$bias_active else NULL,
+    out_snapped_rationals = if (!is.null(LBBNN$out_layer$snapped_rationals)) LBBNN$out_layer$snapped_rationals else list()
   )
 }
 
@@ -1643,13 +1877,624 @@ restore_mpm_state <- function(LBBNN, state) {
       if (!is.null(s_i$bias_grad_mask) && !is.null(l$bias_grad_mask)) {
         l$bias_grad_mask$copy_(s_i$bias_grad_mask)
       }
+      if ("bias_active" %in% names(s_i)) {
+        l$bias_active <- s_i$bias_active
+      }
+      if ("snapped_rationals" %in% names(s_i)) {
+        l$snapped_rationals <- s_i$snapped_rationals
+      }
     }
     LBBNN$out_layer$weight_mean$copy_(state$out_weight_mean)
     LBBNN$out_layer$bias_mean$copy_(state$out_bias_mean)
     LBBNN$out_layer$alpha_active_path$copy_(state$out_alpha_active_path)
     LBBNN$out_layer$bias_active <- state$out_bias_active
+    if ("out_snapped_rationals" %in% names(state)) {
+      LBBNN$out_layer$snapped_rationals <- state$out_snapped_rationals
+    }
   })
   invisible(NULL)
+}
+
+#' @title Guarded Exact-Budget L-BFGS Polish Over Active Internal Weights
+#' @keywords internal
+run_lbfgs_total_steps <- function(LBBNN, eval_debias_loss, total_steps = 50L) {
+  total_steps <- as.integer(total_steps)
+  if (total_steps <= 0L) return(invisible(NULL))
+
+  has_unlocked <- FALSE
+  for (l in LBBNN$layers$children) {
+    act_m <- as.matrix(l$alpha_active_path$detach()$cpu()) > 0.5
+    wm <- if (!is.null(l$weight_grad_mask)) as.matrix(l$weight_grad_mask$detach()$cpu()) > 0.5 else act_m
+    if (any(act_m & wm)) {
+      has_unlocked <- TRUE; break
+    }
+    if (!is.null(l$bias_grad_mask)) {
+      bm <- as.numeric(l$bias_grad_mask$detach()$cpu()) > 0.5
+      if (any(rowSums(act_m) > 0 & bm)) {
+        has_unlocked <- TRUE; break
+      }
+    }
+  }
+  if (!has_unlocked) return(invisible(NULL))
+
+  best_loss <- tryCatch(as.numeric(eval_debias_loss()$item()), error = function(e) Inf)
+  if (!is.finite(best_loss)) return(invisible(NULL))
+  best_state <- snapshot_mpm_state(LBBNN)
+
+  rem <- total_steps
+  chunk <- 25L
+  while (rem > 0L) {
+    step_iter <- min(chunk, rem)
+    opt_pol <- torch::optim_lbfgs(
+      LBBNN$parameters,
+      lr = 1.0, max_iter = as.integer(step_iter),
+      line_search_fn = "strong_wolfe"
+    )
+    closure <- function() {
+      opt_pol$zero_grad()
+      loss_d <- eval_debias_loss()
+      loss_d$backward()
+      LBBNN$mask_frozen_grads()
+      if (!is.null(LBBNN$out_layer$bias_active) && !is.null(LBBNN$out_layer$bias_mean$grad)) {
+        ba <- LBBNN$out_layer$bias_active
+        for (ro in seq_along(ba)) {
+          if (!isTRUE(ba[ro])) LBBNN$out_layer$bias_mean$grad[ro]$fill_(0.0)
+        }
+      }
+      loss_d
+    }
+    tryCatch(opt_pol$step(closure), error = function(e) NULL)
+    LBBNN$enforce_constraints()
+    if (!is.null(LBBNN$out_layer$bias_active)) {
+      torch::with_no_grad({
+        for (ro in seq_along(LBBNN$out_layer$bias_active)) {
+          if (!isTRUE(LBBNN$out_layer$bias_active[ro])) LBBNN$out_layer$bias_mean[ro]$fill_(0.0)
+        }
+      })
+    }
+    loss_now <- tryCatch(as.numeric(eval_debias_loss()$item()), error = function(e) NA_real_)
+    if (is.finite(loss_now) && loss_now <= best_loss + 1e-6) {
+      best_loss <- loss_now
+      best_state <- snapshot_mpm_state(LBBNN)
+      rem <- rem - step_iter
+    } else {
+      restore_mpm_state(LBBNN, best_state)
+      break
+    }
+  }
+  invisible(NULL)
+}
+
+#' @title Propagate Dead Incoming/Outgoing Active Paths Bidirectionally
+#' @keywords internal
+prune_dead_paths_bidirectional <- function(LBBNN) {
+  n_hid <- length(LBBNN$layers$children)
+  if (n_hid == 0L) return(invisible(NULL))
+
+  torch::with_no_grad({
+    for (pass_i in 1:2) {
+      # Forward sweep: zero neurons with 0 incoming edges and their outgoing columns
+      for (l_idx in seq_len(n_hid)) {
+        l_curr <- LBBNN$layers$children[[l_idx]]
+        act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+        dead_rows <- which(rowSums(act_curr) == 0L)
+        if (length(dead_rows) > 0L) {
+          l_next <- if (l_idx < n_hid) LBBNN$layers$children[[l_idx + 1L]] else LBBNN$out_layer
+          for (r in dead_rows) {
+            l_curr$bias_mean[r]$fill_(0.0)
+            if (!is.null(l_curr$bias_active) && length(l_curr$bias_active) >= r) {
+              l_curr$bias_active[r] <- FALSE
+            }
+            if (!is.null(l_curr$bias_grad_mask)) {
+              l_curr$bias_grad_mask[r]$fill_(0.0)
+            }
+            l_next$alpha_active_path[, r]$fill_(0.0)
+            l_next$weight_mean[, r]$fill_(0.0)
+          }
+        }
+      }
+
+      # Backward sweep: zero neurons with 0 outgoing edges and all their incoming edges/biases
+      for (l_idx in rev(seq_len(n_hid))) {
+        l_curr <- LBBNN$layers$children[[l_idx]]
+        n_curr <- as.integer(l_curr$out_features)
+        l_next <- if (l_idx < n_hid) LBBNN$layers$children[[l_idx + 1L]] else LBBNN$out_layer
+        next_act <- as.matrix(l_next$alpha_active_path$detach()$cpu())[, seq_len(n_curr), drop = FALSE] > 0.5
+        dead_rows <- which(colSums(next_act) == 0L)
+        if (length(dead_rows) > 0L) {
+          for (r in dead_rows) {
+            l_curr$alpha_active_path[r, ]$fill_(0.0)
+            l_curr$weight_mean[r, ]$fill_(0.0)
+            l_curr$bias_mean[r]$fill_(0.0)
+            if (!is.null(l_curr$bias_active) && length(l_curr$bias_active) >= r) {
+              l_curr$bias_active[r] <- FALSE
+            }
+            if (!is.null(l_curr$bias_grad_mask)) {
+              l_curr$bias_grad_mask[r]$fill_(0.0)
+            }
+          }
+        }
+      }
+    }
+  })
+  invisible(NULL)
+}
+
+#' @title Count Effective Continuous Parameters Under Unified Option A Scoring
+#' @keywords internal
+count_unified_k_eff <- function(LBBNN) {
+  q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
+  out_act <- as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+  bias_act <- if (!is.null(LBBNN$out_layer$bias_active)) {
+    as.logical(LBBNN$out_layer$bias_active)
+  } else {
+    rep(TRUE, q_out)
+  }
+  k_tot <- as.numeric(sum(out_act) + sum(bias_act))
+  out_snapped <- names(LBBNN$out_layer$snapped_rationals)
+  if (!is.null(out_snapped) && length(out_snapped) > 0L) {
+    out_edge_snapped <- sum(!grepl("^bias_", out_snapped))
+    k_tot <- k_tot - 0.5 * out_edge_snapped
+  }
+
+  for (l in LBBNN$layers$children) {
+    act_m <- as.matrix(l$alpha_active_path$detach()$cpu()) > 0.5
+    if (!any(act_m)) next
+    act_vec <- if (!is.null(l$act_vec)) l$act_vec else rep("cont", nrow(act_m))
+    lam_m <- if (!is.null(l$lambda_grad_mask)) {
+      as.matrix(l$lambda_grad_mask$detach()$cpu()) > 0.5
+    } else {
+      matrix(TRUE, nrow = nrow(act_m), ncol = ncol(act_m))
+    }
+    b_act <- if (!is.null(l$bias_active)) {
+      as.logical(l$bias_active)
+    } else if (!is.null(l$bias_grad_mask)) {
+      as.numeric(l$bias_grad_mask$detach()$cpu()) > 0.5
+    } else {
+      rep(TRUE, nrow(act_m))
+    }
+    snapped_keys <- if (!is.null(l$snapped_rationals)) names(l$snapped_rationals) else character(0)
+
+    for (r in seq_len(nrow(act_m))) {
+      cols_r <- which(act_m[r, ] & lam_m[r, ])
+      if (length(cols_r) == 0L && !any(act_m[r, ])) next
+      op_r <- act_vec[r]
+      if (op_r == "clog") next
+      if (op_r %in% c("logic_and", "logic_or")) {
+        k_tot <- k_tot + 0.5 * length(cols_r)
+      } else {
+        for (c_i in cols_r) {
+          key <- paste0(r, "_", c_i)
+          k_tot <- k_tot + if (key %in% snapped_keys) 0.5 else 1.0
+        }
+        if (isTRUE(b_act[r])) {
+          b_key <- paste0("bias_", r)
+          k_tot <- k_tot + if (b_key %in% snapped_keys) 0.5 else 1.0
+        }
+      }
+    }
+  }
+  max(1.0, k_tot)
+}
+
+#' @title Exact Weakly Regularized Readout Update and Unified Laplace Score S(M)
+#' @keywords internal
+refit_readout_ridge_and_score <- function(LBBNN, train_full, prior_sd_post = 5.0, F_cached = NULL) {
+  q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
+  n <- as.numeric(train_full$n)
+  out_act <- as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+  for (r_out in seq_len(q_out)) {
+    if (!any(out_act[r_out, ])) {
+      return(list(valid = FALSE, score = -Inf, bic = Inf))
+    }
+  }
+
+  F_all <- if (!is.null(F_cached)) {
+    F_cached
+  } else {
+    torch::with_no_grad({
+      as.matrix(extract_mpm_features(LBBNN, train_full$x)$detach()$cpu())
+    })
+  }
+  if (any(!is.finite(F_all))) {
+    return(list(valid = FALSE, score = -Inf, bic = Inf))
+  }
+
+  y_raw <- if (q_out == 1L) {
+    matrix(as.numeric(train_full$y$cpu()), ncol = 1L)
+  } else {
+    as.matrix(train_full$y$cpu())
+  }
+  bias_act <- if (!is.null(LBBNN$out_layer$bias_active) && length(LBBNN$out_layer$bias_active) >= q_out) {
+    as.logical(LBBNN$out_layer$bias_active)
+  } else {
+    rep(TRUE, q_out)
+  }
+  prior_prec <- 1.0 / (prior_sd_post^2)
+  mse_vec <- numeric(q_out)
+
+  torch::with_no_grad({
+    for (r_out in seq_len(q_out)) {
+      cols <- which(out_act[r_out, ])
+      use_int <- isTRUE(bias_act[r_out])
+      y_r <- y_raw[, r_out]
+      X_tr <- if (length(cols) > 0L) F_all[, cols, drop = FALSE] else matrix(nrow = nrow(F_all), ncol = 0L)
+      if (use_int) X_tr <- cbind(1.0, X_tr)
+
+      XtX_ols <- crossprod(X_tr) + diag(1e-8, ncol(X_tr))
+      beta_ols <- tryCatch(
+        solve(XtX_ols, crossprod(X_tr, y_r)),
+        error = function(e) tryCatch(stats::lm.fit(X_tr, y_r)$coefficients, error = function(e2) rep(0.0, ncol(X_tr)))
+      )
+      beta_ols[!is.finite(beta_ols)] <- 0.0
+      s2_ols <- mean((y_r - as.numeric(X_tr %*% beta_ols))^2)
+      eff_prec <- max(1e-8, (if (is.finite(s2_ols)) s2_ols else 1.0) * prior_prec)
+
+      XtX <- crossprod(X_tr) + diag(eff_prec, ncol(X_tr))
+      Xty <- crossprod(X_tr, y_r)
+      beta_hat <- tryCatch(
+        solve(XtX, Xty),
+        error = function(e) tryCatch(stats::lm.fit(X_tr, y_r)$coefficients, error = function(e2) beta_ols)
+      )
+      beta_hat[!is.finite(beta_hat)] <- 0.0
+      pred_r <- as.numeric(X_tr %*% beta_hat)
+      mse_r <- mean((y_r - pred_r)^2)
+      if (!is.finite(mse_r)) {
+        return(list(valid = FALSE, score = -Inf, bic = Inf))
+      }
+      mse_vec[r_out] <- max(mse_r, 1e-12)
+
+      LBBNN$out_layer$weight_mean[r_out, ]$fill_(0.0)
+      if (use_int) {
+        LBBNN$out_layer$bias_mean[r_out]$fill_(as.numeric(beta_hat[1]))
+        off <- 1L
+      } else {
+        LBBNN$out_layer$bias_mean[r_out]$fill_(0.0)
+        off <- 0L
+      }
+      for (idx_k in seq_along(cols)) {
+        LBBNN$out_layer$weight_mean[r_out, cols[idx_k]]$fill_(as.numeric(beta_hat[idx_k + off]))
+      }
+    }
+  })
+
+  k_eff <- count_unified_k_eff(LBBNN)
+  log_prior <- compute_active_log_prior(LBBNN)
+  bic_raw <- sum(n * log(mse_vec)) + k_eff * log(n)
+  score <- -0.5 * bic_raw + log_prior
+  if (!is.finite(score)) {
+    return(list(valid = FALSE, score = -Inf, bic = Inf))
+  }
+  list(valid = TRUE, score = score, bic = -2.0 * score, k_eff = k_eff, log_prior = log_prior, mse_vec = mse_vec)
+}
+
+#' @title Uniform Top-Down Greedy Laplace Pruning Pass (Zero Heuristics)
+#' @keywords internal
+prune_top_down_laplace <- function(LBBNN,
+                                   train_full,
+                                   prior_sd_post,
+                                   eval_debias_loss,
+                                   lbfgs_steps = 50L,
+                                   top_k_refit = 6L) {
+  n_hid <- length(LBBNN$layers$children)
+
+  apply_cand <- function(layer_level, cand) {
+    torch::with_no_grad({
+      if (layer_level == (n_hid + 1L)) {
+        LBBNN$out_layer$alpha_active_path[cand$row, cand$col]$fill_(0.0)
+        LBBNN$out_layer$weight_mean[cand$row, cand$col]$fill_(0.0)
+      } else {
+        l_c <- LBBNN$layers$children[[layer_level]]
+        if (cand$type == "edge") {
+          l_c$alpha_active_path[cand$row, cand$col]$fill_(0.0)
+          l_c$weight_mean[cand$row, cand$col]$fill_(0.0)
+        } else {
+          if (!is.null(l_c$bias_active)) l_c$bias_active[cand$row] <- FALSE
+          if (!is.null(l_c$bias_grad_mask)) l_c$bias_grad_mask[cand$row]$fill_(0.0)
+          l_c$bias_mean[cand$row]$fill_(0.0)
+        }
+      }
+    })
+  }
+
+  eval_cand <- function(base_state, layer_level, cand, F_cached = NULL, refit_internal = FALSE) {
+    restore_mpm_state(LBBNN, base_state)
+    apply_cand(layer_level, cand)
+    prune_dead_paths_bidirectional(LBBNN)
+    res <- refit_readout_ridge_and_score(
+      LBBNN, train_full, prior_sd_post = prior_sd_post,
+      F_cached = if (!isTRUE(refit_internal)) F_cached else NULL
+    )
+    if (!isTRUE(res$valid)) return(res)
+    if (isTRUE(refit_internal)) {
+      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = lbfgs_steps)
+      res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+    }
+    res
+  }
+
+  need_polish_sync <- FALSE
+  for (layer_level in seq.int(n_hid + 1L, 1L, by = -1L)) {
+    if (layer_level <= n_hid && isTRUE(need_polish_sync)) {
+      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 25L)
+      refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      need_polish_sync <- FALSE
+    }
+
+    repeat {
+      base_state <- snapshot_mpm_state(LBBNN)
+      curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      if (!isTRUE(curr_res$valid)) break
+      curr_score <- curr_res$score
+
+      cands <- list()
+      F_cached <- NULL
+      if (layer_level == (n_hid + 1L)) {
+        out_act <- as.matrix(LBBNN$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+        for (r_out in seq_len(nrow(out_act))) {
+          cols <- which(out_act[r_out, ])
+          if (length(cols) <= 1L) next
+          for (c_in in cols) {
+            cands[[length(cands) + 1L]] <- list(type = "edge", row = r_out, col = c_in)
+          }
+        }
+        if (length(cands) > 0L) {
+          F_cached <- torch::with_no_grad({
+            as.matrix(extract_mpm_features(LBBNN, train_full$x)$detach()$cpu())
+          })
+        }
+      } else {
+        l_curr <- LBBNN$layers$children[[layer_level]]
+        act_l <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+        lam_l <- if (!is.null(l_curr$lambda_grad_mask)) {
+          as.matrix(l_curr$lambda_grad_mask$detach()$cpu()) > 0.5
+        } else {
+          matrix(TRUE, nrow = nrow(act_l), ncol = ncol(act_l))
+        }
+        b_act <- if (!is.null(l_curr$bias_active)) {
+          as.logical(l_curr$bias_active)
+        } else if (!is.null(l_curr$bias_grad_mask)) {
+          as.numeric(l_curr$bias_grad_mask$detach()$cpu()) > 0.5
+        } else {
+          rep(TRUE, nrow(act_l))
+        }
+        for (r in seq_len(nrow(act_l))) {
+          cols <- which(act_l[r, ] & lam_l[r, ])
+          for (c_in in cols) {
+            cands[[length(cands) + 1L]] <- list(type = "edge", row = r, col = c_in)
+          }
+          if (any(act_l[r, ]) && isTRUE(b_act[r])) {
+            cands[[length(cands) + 1L]] <- list(type = "bias", row = r, col = 0L)
+          }
+        }
+      }
+
+      if (length(cands) == 0L) {
+        restore_mpm_state(LBBNN, base_state)
+        break
+      }
+
+      # 1. Fast linear-screening pass (refit_internal = FALSE)
+      lin_scores <- rep(-Inf, length(cands))
+      for (k in seq_along(cands)) {
+        rk <- eval_cand(base_state, layer_level, cands[[k]], F_cached = F_cached, refit_internal = FALSE)
+        if (isTRUE(rk$valid)) lin_scores[k] <- rk$score
+      }
+
+      best_lin <- suppressWarnings(max(lin_scores))
+      if (is.finite(best_lin) && best_lin > curr_score + 1e-6) {
+        k_best <- which.max(lin_scores)
+        eval_cand(base_state, layer_level, cands[[k_best]], F_cached = F_cached, refit_internal = FALSE)
+        need_polish_sync <- TRUE
+        next
+      }
+
+      # 2. Co-adaptation ridge pass (refit_internal = TRUE)
+      valid_idx <- which(is.finite(lin_scores))
+      if (length(valid_idx) == 0L) {
+        restore_mpm_state(LBBNN, base_state)
+        break
+      }
+      ord <- valid_idx[order(lin_scores[valid_idx], decreasing = TRUE)]
+      n_try <- if (length(ord) <= 8L) length(ord) else min(as.integer(top_k_refit), length(ord))
+      try_idx <- ord[seq_len(n_try)]
+
+      best_ref_score <- curr_score
+      best_ref_state <- NULL
+      for (idx_c in try_idx) {
+        rr <- eval_cand(base_state, layer_level, cands[[idx_c]], F_cached = NULL, refit_internal = TRUE)
+        if (isTRUE(rr$valid) && rr$score > best_ref_score + 1e-6) {
+          best_ref_score <- rr$score
+          best_ref_state <- snapshot_mpm_state(LBBNN)
+        }
+      }
+
+      if (!is.null(best_ref_state)) {
+        restore_mpm_state(LBBNN, best_ref_state)
+        need_polish_sync <- FALSE
+        next
+      }
+
+      restore_mpm_state(LBBNN, base_state)
+      break
+    }
+  }
+  invisible(NULL)
+}
+
+#' @title Uniform Bottom-Up Farey Formatting Under Option A Scoring (allow_zero_snap = FALSE)
+#' @keywords internal
+snap_bottom_up_laplace <- function(LBBNN,
+                                   train_full,
+                                   prior_sd_post,
+                                   eval_debias_loss,
+                                   snap_tol = 0.08,
+                                   delta_bic_cutoff = 2.0,
+                                   polish_steps = 40L,
+                                   verbose = FALSE) {
+  cands <- get_rational_candidates(q_max = 6L, max_abs = 3.0, pi_mult = FALSE)
+  cands_nz <- cands[cands$val != 0.0, , drop = FALSE]
+  phase_int <- get_rational_candidates(q_max = 2L, max_abs = 2.0, pi_mult = FALSE)
+  phase_pi <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = TRUE)
+  phase_cands <- rbind(phase_int[phase_int$val != 0.0, , drop = FALSE], phase_pi[phase_pi$val != 0.0, , drop = FALSE])
+  shift_cands <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = FALSE)
+
+  records <- list()
+  n_hid <- length(LBBNN$layers$children)
+  q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
+
+  try_accept_snap <- function(l_idx, rec_list, key_str, meta) {
+    res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+    thresh <- meta$curr_score - 0.5 * delta_bic_cutoff
+    if ((!isTRUE(res_now$valid) || res_now$score <= thresh) && l_idx < n_hid) {
+      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 15L)
+      res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+    }
+    if (isTRUE(res_now$valid) && res_now$score > thresh) {
+      l_c <- LBBNN$layers$children[[l_idx]]
+      l_c$snapped_rationals[[key_str]] <- meta$entry
+      return(list(accepted = TRUE, rec = meta$entry))
+    }
+    restore_mpm_state(LBBNN, meta$saved_state)
+    list(accepted = FALSE, rec = NULL)
+  }
+
+  for (l_idx in seq_len(n_hid)) {
+    l_curr <- LBBNN$layers$children[[l_idx]]
+    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+    w_curr <- as.matrix(l_curr$weight_mean$detach()$cpu())
+    layer_changed <- FALSE
+
+    # 1. Snap clog/log -> exp non-zero rational exponents (l_idx >= 2)
+    if (l_idx >= 2L) {
+      l_prev <- LBBNN$layers$children[[l_idx - 1L]]
+      exp_rows <- which(l_curr$act_vec == "exp")
+      for (r_exp in exp_rows) {
+        for (c_in in which(act_curr[r_exp, ])) {
+          if (c_in > l_prev$out_features) next
+          if (!(l_prev$act_vec[c_in] %in% c("clog", "log"))) next
+          w_val <- w_curr[r_exp, c_in]
+          diffs <- abs(cands_nz$val - w_val)
+          bp <- which.min(diffs)
+          if (length(bp) == 1L && diffs[bp] < snap_tol) {
+            curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+            saved_state <- snapshot_mpm_state(LBBNN)
+            qv <- cands_nz$val[bp]; ql <- cands_nz$label[bp]
+            torch::with_no_grad({
+              l_curr$weight_mean[r_exp, c_in]$fill_(qv)
+              if (!is.null(l_curr$weight_grad_mask)) l_curr$weight_grad_mask[r_exp, c_in]$fill_(0.0)
+            })
+            chk <- try_accept_snap(
+              l_idx, records, paste0(r_exp, "_", c_in),
+              list(
+                curr_score = curr_res$score, saved_state = saved_state,
+                entry = list(row = r_exp, col = c_in, w_debiased = w_val, q_val = qv, q_label = ql)
+              )
+            )
+            if (chk$accepted) {
+              records[[length(records) + 1L]] <- chk$rec
+              layer_changed <- TRUE
+            }
+          }
+        }
+      }
+    }
+
+    # 2. Snap sin/cos incoming weights to pi / rational multiples
+    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+    w_curr <- as.matrix(l_curr$weight_mean$detach()$cpu())
+    trig_rows <- which(l_curr$act_vec %in% c("sin", "cos"))
+    for (r_tr in trig_rows) {
+      for (c_in in which(act_curr[r_tr, ])) {
+        w_val <- w_curr[r_tr, c_in]
+        diffs <- abs(phase_cands$val - w_val)
+        bp <- which.min(diffs)
+        if (length(bp) == 1L && diffs[bp] < snap_tol) {
+          curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+          saved_state <- snapshot_mpm_state(LBBNN)
+          qv <- phase_cands$val[bp]; ql <- phase_cands$label[bp]
+          torch::with_no_grad({
+            l_curr$weight_mean[r_tr, c_in]$fill_(qv)
+            if (!is.null(l_curr$weight_grad_mask)) l_curr$weight_grad_mask[r_tr, c_in]$fill_(0.0)
+          })
+          chk <- try_accept_snap(
+            l_idx, records, paste0(r_tr, "_", c_in),
+            list(
+              curr_score = curr_res$score, saved_state = saved_state,
+              entry = list(row = r_tr, col = c_in, w_debiased = w_val, q_val = qv, q_label = ql)
+            )
+          )
+          if (chk$accepted) {
+            records[[length(records) + 1L]] <- chk$rec
+            layer_changed <- TRUE
+          }
+        }
+      }
+    }
+
+    # 3. Snap hidden continuous neuron biases (e.g. shifts -> 0, +/-0.5, +/-1)
+    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+    b_act <- if (!is.null(l_curr$bias_active)) as.logical(l_curr$bias_active) else rep(TRUE, nrow(act_curr))
+    cont_rows <- which(!(l_curr$act_vec %in% c("clog", "logic_and", "logic_or")))
+    for (r_c in cont_rows) {
+      if (!any(act_curr[r_c, ]) || !isTRUE(b_act[r_c])) next
+      b_val <- as.numeric(l_curr$bias_mean[r_c]$detach()$cpu())
+      diffs_b <- abs(shift_cands$val - b_val)
+      bb <- which.min(diffs_b)
+      if (length(bb) == 1L && diffs_b[bb] < snap_tol) {
+        curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+        saved_state <- snapshot_mpm_state(LBBNN)
+        bv <- shift_cands$val[bb]; bl <- shift_cands$label[bb]
+        torch::with_no_grad({
+          l_curr$bias_mean[r_c]$fill_(bv)
+          if (!is.null(l_curr$bias_grad_mask)) l_curr$bias_grad_mask[r_c]$fill_(0.0)
+          if (abs(bv) < 1e-9 && !is.null(l_curr$bias_active)) {
+            l_curr$bias_active[r_c] <- FALSE
+          }
+        })
+        res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+        thresh <- curr_res$score - 0.5 * delta_bic_cutoff
+        if ((!isTRUE(res_now$valid) || res_now$score <= thresh) && l_idx < n_hid) {
+          run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 15L)
+          res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+        }
+        if (isTRUE(res_now$valid) && res_now$score > thresh) {
+          if (abs(bv) >= 1e-9) {
+            l_curr$snapped_rationals[[paste0("bias_", r_c)]] <- list(row = r_c, col = 0L, w_debiased = b_val, q_val = bv, q_label = bl)
+          }
+          layer_changed <- TRUE
+        } else {
+          restore_mpm_state(LBBNN, saved_state)
+        }
+      }
+    }
+
+    if (isTRUE(layer_changed) && l_idx < n_hid) {
+      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = polish_steps)
+      refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+    }
+  }
+
+  # 4. Snap near-zero output intercepts
+  for (r_out in seq_len(q_out)) {
+    b_act_out <- if (!is.null(LBBNN$out_layer$bias_active)) isTRUE(LBBNN$out_layer$bias_active[r_out]) else TRUE
+    if (!b_act_out) next
+    b_out <- as.numeric(LBBNN$out_layer$bias_mean[r_out]$detach()$cpu())
+    if (abs(b_out) < snap_tol) {
+      curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      saved_state <- snapshot_mpm_state(LBBNN)
+      torch::with_no_grad({
+        LBBNN$out_layer$bias_active[r_out] <- FALSE
+        LBBNN$out_layer$bias_mean[r_out]$fill_(0.0)
+      })
+      res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      if (!isTRUE(res_now$valid) || res_now$score <= curr_res$score - 0.5 * delta_bic_cutoff) {
+        restore_mpm_state(LBBNN, saved_state)
+      }
+    }
+  }
+
+  records
 }
 
 #' @title Guarded L-BFGS Polish Over Active MPM Weights
@@ -2474,8 +3319,10 @@ snap_rational_exponents <- function(LBBNN,
                                     snap_tol = 0.08,
                                     delta_bic_cutoff = 2.0,
                                     eval_debias_loss = NULL,
+                                    allow_zero_snap = TRUE,
                                     verbose = FALSE) {
   cands <- get_rational_candidates(q_max = 6L, max_abs = 3.0, pi_mult = FALSE)
+  cands_exp <- if (isTRUE(allow_zero_snap)) cands else cands[cands$val != 0.0, , drop = FALSE]
   phase_int <- get_rational_candidates(q_max = 2L, max_abs = 2.0, pi_mult = FALSE)
   phase_pi <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = TRUE)
   phase_cands <- rbind(phase_int, phase_pi[phase_pi$val != 0.0, , drop = FALSE])
@@ -2513,10 +3360,10 @@ snap_rational_exponents <- function(LBBNN,
           if (!src_op %in% c("clog", "log")) next
 
           w_val <- w_curr[r_exp, c_in]
-          diffs <- abs(cands$val - w_val)
+          diffs <- abs(cands_exp$val - w_val)
           best_idx <- which.min(diffs)
-          q_val <- cands$val[best_idx]
-          q_label <- cands$label[best_idx]
+          q_val <- cands_exp$val[best_idx]
+          q_label <- cands_exp$label[best_idx]
           dist_q <- diffs[best_idx]
 
           if (dist_q < snap_tol) {
