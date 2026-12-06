@@ -2034,7 +2034,7 @@ count_unified_k_eff <- function(LBBNN) {
   out_snapped <- names(LBBNN$out_layer$snapped_rationals)
   if (!is.null(out_snapped) && length(out_snapped) > 0L) {
     out_edge_snapped <- sum(!grepl("^bias_", out_snapped))
-    k_tot <- k_tot - 0.5 * out_edge_snapped
+    k_tot <- k_tot - 1.0 * out_edge_snapped
   }
 
   for (l in LBBNN$layers$children) {
@@ -2065,11 +2065,15 @@ count_unified_k_eff <- function(LBBNN) {
       } else {
         for (c_i in cols_r) {
           key <- paste0(r, "_", c_i)
-          k_tot <- k_tot + if (key %in% snapped_keys) 0.5 else 1.0
+          if (!(key %in% snapped_keys)) {
+            k_tot <- k_tot + 1.0
+          }
         }
         if (isTRUE(b_act[r])) {
           b_key <- paste0("bias_", r)
-          k_tot <- k_tot + if (b_key %in% snapped_keys) 0.5 else 1.0
+          if (!(b_key %in% snapped_keys)) {
+            k_tot <- k_tot + 1.0
+          }
         }
       }
     }
@@ -2322,174 +2326,471 @@ prune_top_down_laplace <- function(LBBNN,
   invisible(NULL)
 }
 
-#' @title Uniform Bottom-Up Farey Formatting Under Option A Scoring (allow_zero_snap = FALSE)
+#' @title Initialize Explicit Mask of Locked Symbolic Constants Across All Hidden Layers
+#' @keywords internal
+init_locked_mask <- function(LBBNN) {
+  q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
+  layers_lm <- lapply(seq_along(LBBNN$layers$children), function(l_idx) {
+    l <- LBBNN$layers$children[[l_idx]]
+    nr <- as.integer(l$out_features)
+    nc <- as.integer(l$in_features)
+    wl <- matrix(FALSE, nrow = nr, ncol = nc)
+    wv <- as.matrix(l$weight_mean$detach()$cpu())
+    bl <- rep(FALSE, nr)
+    bv <- as.numeric(l$bias_mean$detach()$cpu())
+    if (!is.null(l$bias_active)) {
+      dead_b <- !as.logical(l$bias_active)
+      bl[dead_b] <- TRUE
+      bv[dead_b] <- 0.0
+    } else if (!is.null(l$bias_grad_mask)) {
+      dead_b <- as.numeric(l$bias_grad_mask$detach()$cpu()) <= 0.5
+      bl[dead_b] <- TRUE
+      bv[dead_b] <- 0.0
+    }
+    if (!is.null(l$snapped_rationals) && length(l$snapped_rationals) > 0L) {
+      for (nm in names(l$snapped_rationals)) {
+        ent <- l$snapped_rationals[[nm]]
+        if (grepl("^bias_", nm)) {
+          bl[ent$row] <- TRUE
+          bv[ent$row] <- ent$q_val
+        } else {
+          wl[ent$row, ent$col] <- TRUE
+          wv[ent$row, ent$col] <- ent$q_val
+        }
+      }
+    }
+    list(weight_locked = wl, weight_val = wv, bias_locked = bl, bias_val = bv)
+  })
+  out_bl <- if (!is.null(LBBNN$out_layer$bias_active)) !as.logical(LBBNN$out_layer$bias_active) else rep(FALSE, q_out)
+  list(layers = layers_lm, out_bias_locked = out_bl)
+}
+
+#' @title Clamp All Locked Constants and Freeze Their Gradient Masks
+#' @keywords internal
+enforce_locked_mask <- function(LBBNN, locked_mask) {
+  torch::with_no_grad({
+    for (l_idx in seq_along(LBBNN$layers$children)) {
+      l <- LBBNN$layers$children[[l_idx]]
+      lm_l <- locked_mask$layers[[l_idx]]
+      rc_mat <- which(lm_l$weight_locked, arr.ind = TRUE)
+      if (nrow(rc_mat) > 0L) {
+        for (i_rc in seq_len(nrow(rc_mat))) {
+          r <- rc_mat[i_rc, 1L]
+          c_in <- rc_mat[i_rc, 2L]
+          l$weight_mean[r, c_in]$fill_(lm_l$weight_val[r, c_in])
+          if (!is.null(l$weight_grad_mask)) l$weight_grad_mask[r, c_in]$fill_(0.0)
+        }
+      }
+      b_idx <- which(lm_l$bias_locked)
+      if (length(b_idx) > 0L) {
+        for (r in b_idx) {
+          l$bias_mean[r]$fill_(lm_l$bias_val[r])
+          if (!is.null(l$bias_grad_mask)) l$bias_grad_mask[r]$fill_(0.0)
+        }
+      }
+    }
+    if (length(locked_mask$out_bias_locked) > 0L) {
+      for (ro in which(locked_mask$out_bias_locked)) {
+        if (!is.null(LBBNN$out_layer$bias_active)) LBBNN$out_layer$bias_active[ro] <- FALSE
+        LBBNN$out_layer$bias_mean[ro]$fill_(0.0)
+      }
+    }
+  })
+  LBBNN$enforce_constraints()
+  invisible(NULL)
+}
+
+#' @title Guarded Conditional MAP Polish Over Active Unlocked Parameters
+#' @keywords internal
+polish_unlocked_weights <- function(LBBNN, locked_mask, train_x, train_y, prior_sd_post, lbfgs_steps = 20L) {
+  train_full_loc <- list(x = train_x, y = train_y, n = as.integer(dim(train_x)[1]))
+  q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
+  n_tr_num <- as.numeric(train_full_loc$n)
+  dev <- LBBNN$device
+
+  enforce_locked_mask(LBBNN, locked_mask)
+  pre_res <- refit_readout_ridge_and_score(LBBNN, train_full_loc, prior_sd_post = prior_sd_post)
+  if (!isTRUE(pre_res$valid) || lbfgs_steps <= 0L) {
+    return(pre_res)
+  }
+
+  has_unlocked <- FALSE
+  for (l_idx in seq_along(LBBNN$layers$children)) {
+    l <- LBBNN$layers$children[[l_idx]]
+    act_m <- as.matrix(l$alpha_active_path$detach()$cpu()) > 0.5
+    lam_m <- if (!is.null(l$lambda_grad_mask)) as.matrix(l$lambda_grad_mask$detach()$cpu()) > 0.5 else act_m
+    wl <- locked_mask$layers[[l_idx]]$weight_locked
+    if (any(act_m & lam_m & !wl)) {
+      has_unlocked <- TRUE
+      break
+    }
+    b_act <- if (!is.null(l$bias_active)) as.logical(l$bias_active) else rep(TRUE, nrow(act_m))
+    bl <- locked_mask$layers[[l_idx]]$bias_locked
+    if (any((rowSums(act_m) > 0) & b_act & !bl)) {
+      has_unlocked <- TRUE
+      break
+    }
+  }
+  if (!has_unlocked) {
+    return(pre_res)
+  }
+
+  eval_unlocked_loss <- function() {
+    out <- LBBNN(train_x, MPM = TRUE)
+    if (q_out == 1L) {
+      out_s <- out$squeeze(dim = 2L)
+      y_t <- if (length(dim(train_y)) > 1L && dim(train_y)[2] == 1L) train_y$squeeze(dim = 2L) else train_y
+      loss_fit <- 0.5 * torch::torch_log(torch::torch_mean((out_s - y_t)^2) + 1e-12)
+    } else {
+      mse_v <- torch::torch_mean((out - train_y)^2, dim = 1L)
+      loss_fit <- 0.5 * torch::torch_sum(torch::torch_log(mse_v + 1e-12))
+    }
+    l2_pen <- torch::torch_tensor(0.0, device = dev)
+    for (li in seq_along(LBBNN$layers$children)) {
+      l <- LBBNN$layers$children[[li]]
+      w_m <- l$alpha_active_path * (if (!is.null(l$weight_grad_mask)) l$weight_grad_mask else 1.0)
+      l2_pen <- l2_pen + torch::torch_sum((l$weight_mean * w_m)^2)
+      if (!is.null(l$bias_grad_mask)) {
+        b_m <- (torch::torch_sum(l$alpha_active_path, dim = 2L) > 0)$to(dtype = torch::torch_float32()) * l$bias_grad_mask
+        l2_pen <- l2_pen + torch::torch_sum((l$bias_mean * b_m)^2)
+      }
+    }
+    l2_pen <- l2_pen + torch::torch_sum((LBBNN$out_layer$weight_mean * LBBNN$out_layer$alpha_active_path)^2)
+    b_out_act <- if (!is.null(LBBNN$out_layer$bias_active)) {
+      torch::torch_tensor(as.numeric(LBBNN$out_layer$bias_active), dtype = torch::torch_float32(), device = dev)
+    } else {
+      torch::torch_ones(q_out, device = dev)
+    }
+    l2_pen <- l2_pen + torch::torch_sum((LBBNN$out_layer$bias_mean * b_out_act)^2)
+    loss_fit + (0.5 / (n_tr_num * (prior_sd_post^2))) * l2_pen
+  }
+
+  pre_state <- snapshot_mpm_state(LBBNN)
+  pre_loss <- tryCatch(as.numeric(eval_unlocked_loss()$item()), error = function(e) Inf)
+  if (!is.finite(pre_loss)) {
+    return(pre_res)
+  }
+
+  opt_pol <- torch::optim_lbfgs(
+    LBBNN$parameters,
+    lr = 1.0,
+    max_iter = as.integer(lbfgs_steps),
+    line_search_fn = "strong_wolfe"
+  )
+  closure <- function() {
+    opt_pol$zero_grad()
+    ld <- eval_unlocked_loss()
+    ld$backward()
+    LBBNN$mask_frozen_grads()
+    torch::with_no_grad({
+      for (li in seq_along(LBBNN$layers$children)) {
+        l <- LBBNN$layers$children[[li]]
+        lm_l <- locked_mask$layers[[li]]
+        if (!is.null(l$weight_mean$grad)) {
+          rc_m <- which(lm_l$weight_locked, arr.ind = TRUE)
+          if (nrow(rc_m) > 0L) {
+            for (ii in seq_len(nrow(rc_m))) {
+              l$weight_mean$grad[rc_m[ii, 1L], rc_m[ii, 2L]]$fill_(0.0)
+            }
+          }
+        }
+        if (!is.null(l$bias_mean$grad)) {
+          bi <- which(lm_l$bias_locked)
+          if (length(bi) > 0L) {
+            for (r in bi) l$bias_mean$grad[r]$fill_(0.0)
+          }
+        }
+      }
+      if (!is.null(LBBNN$out_layer$bias_mean$grad)) {
+        for (ro in which(locked_mask$out_bias_locked)) {
+          LBBNN$out_layer$bias_mean$grad[ro]$fill_(0.0)
+        }
+      }
+    })
+    ld
+  }
+  tryCatch(opt_pol$step(closure), error = function(e) NULL)
+  enforce_locked_mask(LBBNN, locked_mask)
+  post_res <- refit_readout_ridge_and_score(LBBNN, train_full_loc, prior_sd_post = prior_sd_post)
+  post_loss <- tryCatch(as.numeric(eval_unlocked_loss()$item()), error = function(e) Inf)
+
+  if (!isTRUE(post_res$valid) || !is.finite(post_res$score) || !is.finite(post_loss) ||
+    post_res$score < pre_res$score - 1e-8) {
+    restore_mpm_state(LBBNN, pre_state)
+    enforce_locked_mask(LBBNN, locked_mask)
+    return(pre_res)
+  }
+  post_res
+}
+
+#' @title Uniform Bottom-Up Farey Formatting Under Option A Conditional MAP Scoring (allow_zero_snap = FALSE)
 #' @keywords internal
 snap_bottom_up_laplace <- function(LBBNN,
                                    train_full,
                                    prior_sd_post,
-                                   eval_debias_loss,
+                                   eval_debias_loss = NULL,
                                    snap_tol = 0.08,
-                                   delta_bic_cutoff = 2.0,
+                                   delta_bic_cutoff = 0.0,
                                    polish_steps = 40L,
+                                   max_inner_passes = 4L,
                                    verbose = FALSE) {
   cands <- get_rational_candidates(q_max = 6L, max_abs = 3.0, pi_mult = FALSE)
   cands_nz <- cands[cands$val != 0.0, , drop = FALSE]
   phase_int <- get_rational_candidates(q_max = 2L, max_abs = 2.0, pi_mult = FALSE)
   phase_pi <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = TRUE)
   phase_cands <- rbind(phase_int[phase_int$val != 0.0, , drop = FALSE], phase_pi[phase_pi$val != 0.0, , drop = FALSE])
+  phase_cands <- phase_cands[!duplicated(round(phase_cands$val, 10)), , drop = FALSE]
   shift_cands <- get_rational_candidates(q_max = 4L, max_abs = 2.0, pi_mult = FALSE)
 
   records <- list()
   n_hid <- length(LBBNN$layers$children)
   q_out <- as.integer(LBBNN$sizes[length(LBBNN$sizes)])
-
-  try_accept_snap <- function(l_idx, rec_list, key_str, meta) {
-    res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-    thresh <- meta$curr_score - 0.5 * delta_bic_cutoff
-    if ((!isTRUE(res_now$valid) || res_now$score <= thresh) && l_idx < n_hid) {
-      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 15L)
-      res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-    }
-    if (isTRUE(res_now$valid) && res_now$score > thresh) {
-      l_c <- LBBNN$layers$children[[l_idx]]
-      l_c$snapped_rationals[[key_str]] <- meta$entry
-      return(list(accepted = TRUE, rec = meta$entry))
-    }
-    restore_mpm_state(LBBNN, meta$saved_state)
-    list(accepted = FALSE, rec = NULL)
-  }
+  locked_mask <- init_locked_mask(LBBNN)
 
   for (l_idx in seq_len(n_hid)) {
     l_curr <- LBBNN$layers$children[[l_idx]]
-    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
-    w_curr <- as.matrix(l_curr$weight_mean$detach()$cpu())
-    layer_changed <- FALSE
+    for (pass_i in seq_len(as.integer(max_inner_passes))) {
+      enforce_locked_mask(LBBNN, locked_mask)
+      h1_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      if (!isTRUE(h1_res$valid)) break
+      h1_state <- snapshot_mpm_state(LBBNN)
+      act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
+      w_curr <- as.matrix(l_curr$weight_mean$detach()$cpu())
+      b_curr <- as.numeric(l_curr$bias_mean$detach()$cpu())
+      b_act <- if (!is.null(l_curr$bias_active)) as.logical(l_curr$bias_active) else rep(TRUE, nrow(act_curr))
+      lm_l <- locked_mask$layers[[l_idx]]
 
-    # 1. Snap clog/log -> exp non-zero rational exponents (l_idx >= 2)
-    if (l_idx >= 2L) {
-      l_prev <- LBBNN$layers$children[[l_idx - 1L]]
-      exp_rows <- which(l_curr$act_vec == "exp")
-      for (r_exp in exp_rows) {
-        for (c_in in which(act_curr[r_exp, ])) {
-          if (c_in > l_prev$out_features) next
-          if (!(l_prev$act_vec[c_in] %in% c("clog", "log"))) next
-          w_val <- w_curr[r_exp, c_in]
-          diffs <- abs(cands_nz$val - w_val)
-          bp <- which.min(diffs)
-          if (length(bp) == 1L && diffs[bp] < snap_tol) {
-            curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-            saved_state <- snapshot_mpm_state(LBBNN)
-            qv <- cands_nz$val[bp]; ql <- cands_nz$label[bp]
-            torch::with_no_grad({
-              l_curr$weight_mean[r_exp, c_in]$fill_(qv)
-              if (!is.null(l_curr$weight_grad_mask)) l_curr$weight_grad_mask[r_exp, c_in]$fill_(0.0)
-            })
-            chk <- try_accept_snap(
-              l_idx, records, paste0(r_exp, "_", c_in),
-              list(
-                curr_score = curr_res$score, saved_state = saved_state,
-                entry = list(row = r_exp, col = c_in, w_debiased = w_val, q_val = qv, q_label = ql)
+      elig <- list()
+      # 1. clog/log -> exp non-zero rational exponents (l_idx >= 2)
+      if (l_idx >= 2L) {
+        l_prev <- LBBNN$layers$children[[l_idx - 1L]]
+        for (r_exp in which(l_curr$act_vec == "exp")) {
+          u_cols <- which(act_curr[r_exp, ] & !lm_l$weight_locked[r_exp, ])
+          u_cols <- u_cols[u_cols <= l_prev$out_features & (l_prev$act_vec[u_cols] %in% c("clog", "log"))]
+          if (length(u_cols) >= 2L && length(u_cols) <= 4L) {
+            q_near <- numeric(length(u_cols))
+            q_lbl_near <- character(length(u_cols))
+            all_within <- TRUE
+            for (j in seq_along(u_cols)) {
+              c_in <- u_cols[j]
+              diffs_j <- abs(cands_nz$val - w_curr[r_exp, c_in])
+              bp_j <- which.min(diffs_j)
+              if (length(bp_j) == 1L && diffs_j[bp_j] < snap_tol) {
+                q_near[j] <- cands_nz$val[bp_j]
+                q_lbl_near[j] <- cands_nz$label[bp_j]
+              } else {
+                all_within <- FALSE
+                break
+              }
+            }
+            if (isTRUE(all_within)) {
+              elig[[length(elig) + 1L]] <- list(
+                kind = "neuron_weights", row = r_exp, cols = u_cols,
+                w_origs = w_curr[r_exp, u_cols], q_vals = q_near, q_labels = q_lbl_near
               )
-            )
-            if (chk$accepted) {
-              records[[length(records) + 1L]] <- chk$rec
-              layer_changed <- TRUE
+            }
+          }
+          for (c_in in u_cols) {
+            w_val <- w_curr[r_exp, c_in]
+            diffs <- abs(cands_nz$val - w_val)
+            ord <- order(diffs)
+            keep <- ord[diffs[ord] < snap_tol]
+            if (length(keep) > 0L) {
+              for (ki in keep[seq_len(min(2L, length(keep)))]) {
+                elig[[length(elig) + 1L]] <- list(
+                  kind = "weight", row = r_exp, col = c_in, w_orig = w_val,
+                  q_val = cands_nz$val[ki], q_label = cands_nz$label[ki]
+                )
+              }
             }
           }
         }
       }
-    }
-
-    # 2. Snap sin/cos incoming weights to pi / rational multiples
-    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
-    w_curr <- as.matrix(l_curr$weight_mean$detach()$cpu())
-    trig_rows <- which(l_curr$act_vec %in% c("sin", "cos"))
-    for (r_tr in trig_rows) {
-      for (c_in in which(act_curr[r_tr, ])) {
-        w_val <- w_curr[r_tr, c_in]
-        diffs <- abs(phase_cands$val - w_val)
-        bp <- which.min(diffs)
-        if (length(bp) == 1L && diffs[bp] < snap_tol) {
-          curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-          saved_state <- snapshot_mpm_state(LBBNN)
-          qv <- phase_cands$val[bp]; ql <- phase_cands$label[bp]
-          torch::with_no_grad({
-            l_curr$weight_mean[r_tr, c_in]$fill_(qv)
-            if (!is.null(l_curr$weight_grad_mask)) l_curr$weight_grad_mask[r_tr, c_in]$fill_(0.0)
-          })
-          chk <- try_accept_snap(
-            l_idx, records, paste0(r_tr, "_", c_in),
-            list(
-              curr_score = curr_res$score, saved_state = saved_state,
-              entry = list(row = r_tr, col = c_in, w_debiased = w_val, q_val = qv, q_label = ql)
+      # 2. sin/cos incoming weights to pi / rational multiples
+      for (r_tr in which(l_curr$act_vec %in% c("sin", "cos"))) {
+        u_cols_tr <- which(act_curr[r_tr, ] & !lm_l$weight_locked[r_tr, ])
+        if (length(u_cols_tr) >= 2L && length(u_cols_tr) <= 4L) {
+          q_near <- numeric(length(u_cols_tr))
+          q_lbl_near <- character(length(u_cols_tr))
+          all_within <- TRUE
+          for (j in seq_along(u_cols_tr)) {
+            c_in <- u_cols_tr[j]
+            diffs_j <- abs(phase_cands$val - w_curr[r_tr, c_in])
+            bp_j <- which.min(diffs_j)
+            if (length(bp_j) == 1L && diffs_j[bp_j] < snap_tol) {
+              q_near[j] <- phase_cands$val[bp_j]
+              q_lbl_near[j] <- phase_cands$label[bp_j]
+            } else {
+              all_within <- FALSE
+              break
+            }
+          }
+          if (isTRUE(all_within)) {
+            elig[[length(elig) + 1L]] <- list(
+              kind = "neuron_weights", row = r_tr, cols = u_cols_tr,
+              w_origs = w_curr[r_tr, u_cols_tr], q_vals = q_near, q_labels = q_lbl_near
             )
+          }
+        }
+        for (c_in in u_cols_tr) {
+          w_val <- w_curr[r_tr, c_in]
+          diffs <- abs(phase_cands$val - w_val)
+          ord <- order(diffs)
+          keep <- ord[diffs[ord] < snap_tol]
+          if (length(keep) > 0L) {
+            for (ki in keep[seq_len(min(2L, length(keep)))]) {
+              elig[[length(elig) + 1L]] <- list(
+                kind = "weight", row = r_tr, col = c_in, w_orig = w_val,
+                q_val = phase_cands$val[ki], q_label = phase_cands$label[ki]
+              )
+            }
+          }
+        }
+      }
+      # 3. Hidden continuous neuron biases (e.g. shifts -> 0, +/-0.5, +/-1)
+      for (r_c in which(!(l_curr$act_vec %in% c("clog", "logic_and", "logic_or")))) {
+        if (!any(act_curr[r_c, ]) || !isTRUE(b_act[r_c]) || lm_l$bias_locked[r_c]) next
+        b_val <- b_curr[r_c]
+        diffs <- abs(shift_cands$val - b_val)
+        ord <- order(diffs)
+        keep <- ord[diffs[ord] < snap_tol]
+        if (length(keep) > 0L) {
+          for (ki in keep[seq_len(min(2L, length(keep)))]) {
+            elig[[length(elig) + 1L]] <- list(
+              kind = "bias", row = r_c, col = 0L, w_orig = b_val,
+              q_val = shift_cands$val[ki], q_label = shift_cands$label[ki]
+            )
+          }
+        }
+      }
+
+      if (length(elig) == 0L) break
+
+      best_gain <- 0.0
+      best_cand <- NULL
+      best_state <- NULL
+      best_lm <- NULL
+
+      for (cand in elig) {
+        restore_mpm_state(LBBNN, h1_state)
+        lm_try <- locked_mask
+        if (cand$kind == "neuron_weights") {
+          for (j in seq_along(cand$cols)) {
+            col_j <- cand$cols[j]
+            key_s <- paste0(cand$row, "_", col_j)
+            lm_try$layers[[l_idx]]$weight_locked[cand$row, col_j] <- TRUE
+            lm_try$layers[[l_idx]]$weight_val[cand$row, col_j] <- cand$q_vals[j]
+            l_curr$snapped_rationals[[key_s]] <- list(
+              row = cand$row, col = col_j, w_debiased = cand$w_origs[j],
+              q_val = cand$q_vals[j], q_label = cand$q_labels[j]
+            )
+          }
+        } else if (cand$kind == "weight") {
+          key_s <- paste0(cand$row, "_", cand$col)
+          lm_try$layers[[l_idx]]$weight_locked[cand$row, cand$col] <- TRUE
+          lm_try$layers[[l_idx]]$weight_val[cand$row, cand$col] <- cand$q_val
+          l_curr$snapped_rationals[[key_s]] <- list(
+            row = cand$row, col = cand$col, w_debiased = cand$w_orig,
+            q_val = cand$q_val, q_label = cand$q_label
           )
-          if (chk$accepted) {
-            records[[length(records) + 1L]] <- chk$rec
-            layer_changed <- TRUE
-          }
-        }
-      }
-    }
-
-    # 3. Snap hidden continuous neuron biases (e.g. shifts -> 0, +/-0.5, +/-1)
-    act_curr <- as.matrix(l_curr$alpha_active_path$detach()$cpu()) > 0.5
-    b_act <- if (!is.null(l_curr$bias_active)) as.logical(l_curr$bias_active) else rep(TRUE, nrow(act_curr))
-    cont_rows <- which(!(l_curr$act_vec %in% c("clog", "logic_and", "logic_or")))
-    for (r_c in cont_rows) {
-      if (!any(act_curr[r_c, ]) || !isTRUE(b_act[r_c])) next
-      b_val <- as.numeric(l_curr$bias_mean[r_c]$detach()$cpu())
-      diffs_b <- abs(shift_cands$val - b_val)
-      bb <- which.min(diffs_b)
-      if (length(bb) == 1L && diffs_b[bb] < snap_tol) {
-        curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-        saved_state <- snapshot_mpm_state(LBBNN)
-        bv <- shift_cands$val[bb]; bl <- shift_cands$label[bb]
-        torch::with_no_grad({
-          l_curr$bias_mean[r_c]$fill_(bv)
-          if (!is.null(l_curr$bias_grad_mask)) l_curr$bias_grad_mask[r_c]$fill_(0.0)
-          if (abs(bv) < 1e-9 && !is.null(l_curr$bias_active)) {
-            l_curr$bias_active[r_c] <- FALSE
-          }
-        })
-        res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-        thresh <- curr_res$score - 0.5 * delta_bic_cutoff
-        if ((!isTRUE(res_now$valid) || res_now$score <= thresh) && l_idx < n_hid) {
-          run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 15L)
-          res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-        }
-        if (isTRUE(res_now$valid) && res_now$score > thresh) {
-          if (abs(bv) >= 1e-9) {
-            l_curr$snapped_rationals[[paste0("bias_", r_c)]] <- list(row = r_c, col = 0L, w_debiased = b_val, q_val = bv, q_label = bl)
-          }
-          layer_changed <- TRUE
         } else {
-          restore_mpm_state(LBBNN, saved_state)
+          key_s <- paste0("bias_", cand$row)
+          lm_try$layers[[l_idx]]$bias_locked[cand$row] <- TRUE
+          lm_try$layers[[l_idx]]$bias_val[cand$row] <- cand$q_val
+          if (abs(cand$q_val) < 1e-9) {
+            if (!is.null(l_curr$bias_active)) l_curr$bias_active[cand$row] <- FALSE
+          } else {
+            l_curr$snapped_rationals[[key_s]] <- list(
+              row = cand$row, col = 0L, w_debiased = cand$w_orig,
+              q_val = cand$q_val, q_label = cand$q_label
+            )
+          }
+        }
+        h0_res <- polish_unlocked_weights(
+          LBBNN = LBBNN, locked_mask = lm_try,
+          train_x = train_full$x, train_y = train_full$y,
+          prior_sd_post = prior_sd_post, lbfgs_steps = 20L
+        )
+        if (isTRUE(h0_res$valid) && is.finite(h0_res$score)) {
+          gain <- h0_res$score - h1_res$score
+          if (gain > best_gain + 1e-9) {
+            best_gain <- gain
+            best_cand <- cand
+            best_state <- snapshot_mpm_state(LBBNN)
+            best_lm <- lm_try
+          }
         }
       }
-    }
 
-    if (isTRUE(layer_changed) && l_idx < n_hid) {
-      run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = polish_steps)
-      refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      if (!is.null(best_cand) && best_gain > 0.0) {
+        restore_mpm_state(LBBNN, best_state)
+        locked_mask <- best_lm
+        enforce_locked_mask(LBBNN, locked_mask)
+        if (best_cand$kind == "neuron_weights") {
+          for (j in seq_along(best_cand$cols)) {
+            records[[length(records) + 1L]] <- list(
+              layer = l_idx, row = best_cand$row, col = best_cand$cols[j],
+              w_debiased = best_cand$w_origs[j], q_val = best_cand$q_vals[j],
+              q_label = best_cand$q_labels[j], delta_score = best_gain
+            )
+            if (isTRUE(verbose)) {
+              message(sprintf(
+                "[Stage 2 Snap] Layer %d neuron_weight[%d,%d] %.4f -> %s (joint dScore = +%.3f)",
+                l_idx, best_cand$row, best_cand$cols[j],
+                best_cand$w_origs[j], best_cand$q_labels[j], best_gain
+              ))
+            }
+          }
+        } else if (best_cand$kind == "weight" || abs(best_cand$q_val) >= 1e-9) {
+          records[[length(records) + 1L]] <- list(
+            layer = l_idx, row = best_cand$row, col = best_cand$col,
+            w_debiased = best_cand$w_orig, q_val = best_cand$q_val,
+            q_label = best_cand$q_label, delta_score = best_gain
+          )
+          if (isTRUE(verbose)) {
+            message(sprintf(
+              "[Stage 2 Snap] Layer %d %s[%d,%d] %.4f -> %s (dScore = +%.3f)",
+              l_idx, best_cand$kind, best_cand$row, best_cand$col,
+              best_cand$w_orig, best_cand$q_label, best_gain
+            ))
+          }
+        }
+      } else {
+        restore_mpm_state(LBBNN, h1_state)
+        enforce_locked_mask(LBBNN, locked_mask)
+        break
+      }
     }
   }
 
-  # 4. Snap near-zero output intercepts
+  # Final unlocked polish over all active unlocked parameters across layers 1..n_hid
+  polish_unlocked_weights(
+    LBBNN = LBBNN, locked_mask = locked_mask,
+    train_x = train_full$x, train_y = train_full$y,
+    prior_sd_post = prior_sd_post, lbfgs_steps = polish_steps
+  )
+
+  # 4. Snap near-zero output intercepts under exact Laplace Bayes factor (k_H0 = k_H1 - 1)
   for (r_out in seq_len(q_out)) {
     b_act_out <- if (!is.null(LBBNN$out_layer$bias_active)) isTRUE(LBBNN$out_layer$bias_active[r_out]) else TRUE
-    if (!b_act_out) next
+    if (!b_act_out || locked_mask$out_bias_locked[r_out]) next
     b_out <- as.numeric(LBBNN$out_layer$bias_mean[r_out]$detach()$cpu())
     if (abs(b_out) < snap_tol) {
       curr_res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
       saved_state <- snapshot_mpm_state(LBBNN)
-      torch::with_no_grad({
-        LBBNN$out_layer$bias_active[r_out] <- FALSE
-        LBBNN$out_layer$bias_mean[r_out]$fill_(0.0)
-      })
-      res_now <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
-      if (!isTRUE(res_now$valid) || res_now$score <= curr_res$score - 0.5 * delta_bic_cutoff) {
+      lm_try <- locked_mask
+      lm_try$out_bias_locked[r_out] <- TRUE
+      enforce_locked_mask(LBBNN, lm_try)
+      res_now <- polish_unlocked_weights(
+        LBBNN = LBBNN, locked_mask = lm_try,
+        train_x = train_full$x, train_y = train_full$y,
+        prior_sd_post = prior_sd_post, lbfgs_steps = 15L
+      )
+      if (isTRUE(res_now$valid) && res_now$score > curr_res$score) {
+        locked_mask <- lm_try
+      } else {
         restore_mpm_state(LBBNN, saved_state)
+        enforce_locked_mask(LBBNN, locked_mask)
       }
     }
   }
@@ -2923,6 +3224,8 @@ post_train_laplace <- function(LBBNN,
       list(
         beta = beta_hat,
         se = se_hat,
+        V_mat = V_mat,
+        sigma2_hat = sigma2_hat,
         ci_low = beta_hat - t_crit * se_hat,
         ci_high = beta_hat + t_crit * se_hat,
         sigma_eps = sqrt(sigma2_hat),
@@ -2990,6 +3293,7 @@ post_train_laplace <- function(LBBNN,
 
     # Compute & store exact conjugate posteriors across all outputs r = 1, ..., q_out
     eq_posts <- vector("list", q_out)
+    cov_list <- vector("list", q_out)
     sum_rows <- list()
     n_hid <- length(LBBNN$layers$children)
     n_prev <- if (n_hid >= 1L) LBBNN$layers$children[[n_hid]]$out_features else LBBNN$sizes[1]
@@ -3049,6 +3353,15 @@ post_train_laplace <- function(LBBNN,
         stringsAsFactors = FALSE
       )
       eq_posts[[r_out]] <- df_r
+      cov_list[[r_out]] <- list(
+        V_mat = fit_r$V_mat,
+        act_cols = act_cols,
+        use_int = use_int,
+        beta = fit_r$beta,
+        sigma2_hat = fit_r$sigma2_hat,
+        sigma_eps = fit_r$sigma_eps,
+        df = fit_r$df
+      )
       sum_rows[[length(sum_rows) + 1L]] <- df_r
 
       # Optional integer/rational snapping on readout multiplier after recording continuous posterior
@@ -3081,6 +3394,7 @@ post_train_laplace <- function(LBBNN,
 
     LBBNN$readout_posterior <- list(
       equations = eq_posts,
+      cov_info = cov_list,
       summary_df = do.call(rbind, sum_rows),
       cred_level = cred_level,
       prior_sd = prior_sd

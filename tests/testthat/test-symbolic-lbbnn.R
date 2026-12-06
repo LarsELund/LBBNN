@@ -417,3 +417,149 @@ test_that("evaluate_friedman_symbolic distinguishes strict quadratic from trig s
   expect_equal(r_drop$strict_exact, 0L)
 })
 
+test_that("snap_bottom_up_laplace relaxes and snaps correlated final-layer exponents cleanly", {
+  set.seed(77)
+  torch::torch_manual_seed(77)
+  n <- 300L
+  x_mat <- matrix(runif(n * 3L, min = 0.5, max = 2.5), nrow = n, ncol = 3L)
+  y_vec <- (x_mat[, 1]^(1.0 / 3.0)) * (x_mat[, 2]^(2.0 / 3.0)) + rnorm(n, 0.0, 0.005)
+  x_t <- torch::torch_tensor(x_mat, dtype = torch::torch_float32(), device = "cpu")
+  y_t <- torch::torch_tensor(y_vec, dtype = torch::torch_float32(), device = "cpu")
+  train_full <- list(x = x_t, y = y_t, n = n)
+
+  sizes <- c(3L, 5L, 3L, 1L)
+  layer_acts <- list(list(clog = 3L, id = 2L), list(exp = 2L, id = 1L))
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.25, depth_decay = 0.4, complexity_weight = 0.3, input_skip = TRUE)
+  inits <- matrix(rep(c(-0.5, 1.5), 3L), nrow = 2L, ncol = 3L)
+  m <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes, prior = priors,
+    std = rep(5.0, 3L), inclusion_inits = inits, activations = layer_acts,
+    input_skip = TRUE, flow = FALSE, device = "cpu", use_concrete = FALSE, rho_init = -3.5
+  )
+
+  m$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+  l1 <- m$layers$children[[1L]]
+  l2 <- m$layers$children[[2L]]
+  ol <- m$out_layer
+  torch::with_no_grad({
+    l1$alpha_active_path$zero_()
+    l1$alpha_active_path[1L, 1L]$fill_(1.0)
+    l1$alpha_active_path[2L, 2L]$fill_(1.0)
+
+    l2$alpha_active_path$zero_()
+    l2$alpha_active_path[1L, 1L]$fill_(1.0)
+    l2$alpha_active_path[1L, 2L]$fill_(1.0)
+    l2$weight_mean$zero_()
+    l2$weight_mean[1L, 1L]$fill_(0.335)
+    l2$weight_mean[1L, 2L]$fill_(0.669)
+    l2$bias_mean$zero_()
+    l2$bias_active <- rep(FALSE, 3L)
+
+    ol$alpha_active_path$zero_()
+    ol$alpha_active_path[1L, 1L]$fill_(1.0)
+    ol$weight_mean$zero_()
+    ol$weight_mean[1L, 1L]$fill_(1.0)
+    ol$bias_mean$zero_()
+    ol$bias_active <- TRUE
+  })
+
+  m$raw_state <- list(
+    layers = lapply(m$layers$children, function(l) {
+      list(alpha_active_path = as.matrix(l$alpha_active_path$detach()$cpu()))
+    }),
+    out_layer = list(alpha_active_path = as.matrix(ol$alpha_active_path$detach()$cpu()))
+  )
+
+  pre_l1_act <- as.matrix(l1$alpha_active_path$detach()$cpu())
+  pre_l2_act <- as.matrix(l2$alpha_active_path$detach()$cpu())
+  pre_ol_act <- as.matrix(ol$alpha_active_path$detach()$cpu())
+
+  recs <- LBBNN:::snap_bottom_up_laplace(
+    LBBNN = m, train_full = train_full, prior_sd_post = 5.0,
+    snap_tol = 0.08, polish_steps = 40L
+  )
+  post_train_laplace(
+    LBBNN = m, train_dl = train_full, val_dl = train_full,
+    prior_sd = 5.0, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+    snap_output_weights = FALSE, device = "cpu"
+  )
+
+  expect_true(length(recs) >= 2L)
+  expect_equal(as.numeric(l2$weight_mean[1L, 1L]$detach()$cpu()), 1.0 / 3.0, tolerance = 1e-7)
+  expect_equal(as.numeric(l2$weight_mean[1L, 2L]$detach()$cpu()), 2.0 / 3.0, tolerance = 1e-7)
+  expect_equal(as.numeric(l2$weight_grad_mask[1L, 1L]$detach()$cpu()), 0.0, tolerance = 1e-12)
+  expect_equal(as.numeric(l2$weight_grad_mask[1L, 2L]$detach()$cpu()), 0.0, tolerance = 1e-12)
+  expect_identical(as.matrix(l1$alpha_active_path$detach()$cpu()), pre_l1_act)
+  expect_identical(as.matrix(l2$alpha_active_path$detach()$cpu()), pre_l2_act)
+  expect_identical(as.matrix(ol$alpha_active_path$detach()$cpu()), pre_ol_act)
+
+  cov1 <- m$readout_posterior$cov_info[[1L]]
+  expect_false(is.null(cov1))
+  expect_true(all(is.finite(cov1$V_mat)))
+  expect_equal(cov1$V_mat, t(cov1$V_mat), tolerance = 1e-10)
+  expect_true(all(eigen(cov1$V_mat, symmetric = TRUE, only.values = TRUE)$values > 0.0))
+})
+
+test_that("snap_bottom_up_laplace escapes single-edge collinearity valleys via neuron-joint Laplace BF", {
+  set.seed(10)
+  torch::torch_manual_seed(10)
+  n <- 400L
+  x_mat <- matrix(runif((n + 200L) * 10L, min = 0.5, max = 2.5), nrow = n + 200L, ncol = 10L)
+  y_vec <- (x_mat[, 1]^(1.0 / 3.0)) * (x_mat[, 2]^(2.0 / 3.0)) + rnorm(n + 200L, 0.0, 0.005)
+  x_t <- torch::torch_tensor(x_mat[1:n, , drop = FALSE], dtype = torch::torch_float32(), device = "cpu")
+  y_t <- torch::torch_tensor(y_vec[1:n], dtype = torch::torch_float32(), device = "cpu")
+  train_full <- list(x = x_t, y = y_t, n = n)
+
+  sizes <- c(10L, 12L, 4L, 1L)
+  layer_acts <- list(list(clog = 10L, id = 2L), list(exp = 3L, id = 1L))
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.25, depth_decay = 0.4, complexity_weight = 0.3, input_skip = TRUE)
+  inits <- matrix(rep(c(-0.5, 1.5), 3L), nrow = 2L, ncol = 3L)
+  m <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes, prior = priors,
+    std = rep(5.0, 3L), inclusion_inits = inits, activations = layer_acts,
+    input_skip = TRUE, flow = FALSE, device = "cpu", use_concrete = FALSE, rho_init = -3.5
+  )
+
+  m$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+  l1 <- m$layers$children[[1L]]
+  l2 <- m$layers$children[[2L]]
+  ol <- m$out_layer
+  torch::with_no_grad({
+    l1$alpha_active_path$zero_()
+    l1$alpha_active_path[1L, 1L]$fill_(1.0)
+    l1$alpha_active_path[2L, 2L]$fill_(1.0)
+
+    l2$alpha_active_path$zero_()
+    l2$alpha_active_path[1L, 1L]$fill_(1.0)
+    l2$alpha_active_path[1L, 2L]$fill_(1.0)
+    l2$weight_mean$zero_()
+    l2$weight_mean[1L, 1L]$fill_(0.330)
+    l2$weight_mean[1L, 2L]$fill_(0.659)
+    l2$bias_mean$zero_()
+    l2$bias_active <- rep(FALSE, 4L)
+
+    ol$alpha_active_path$zero_()
+    ol$alpha_active_path[1L, 1L]$fill_(1.0)
+    ol$weight_mean$zero_()
+    ol$weight_mean[1L, 1L]$fill_(1.016)
+    ol$bias_mean$zero_()
+    ol$bias_mean[1L]$fill_(-0.016)
+    ol$bias_active <- TRUE
+  })
+
+  pre_l1_act <- as.matrix(l1$alpha_active_path$detach()$cpu())
+  pre_l2_act <- as.matrix(l2$alpha_active_path$detach()$cpu())
+  pre_ol_act <- as.matrix(ol$alpha_active_path$detach()$cpu())
+
+  LBBNN:::snap_bottom_up_laplace(
+    LBBNN = m, train_full = train_full, prior_sd_post = 5.0,
+    snap_tol = 0.08, polish_steps = 40L
+  )
+
+  expect_equal(as.numeric(l2$weight_mean[1L, 1L]$detach()$cpu()), 1.0 / 3.0, tolerance = 1e-7)
+  expect_equal(as.numeric(l2$weight_mean[1L, 2L]$detach()$cpu()), 2.0 / 3.0, tolerance = 1e-7)
+  expect_identical(as.matrix(l1$alpha_active_path$detach()$cpu()), pre_l1_act)
+  expect_identical(as.matrix(l2$alpha_active_path$detach()$cpu()), pre_l2_act)
+  expect_identical(as.matrix(ol$alpha_active_path$detach()$cpu()), pre_ol_act)
+})
+
