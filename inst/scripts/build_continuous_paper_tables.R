@@ -18,7 +18,8 @@ suppressPackageStartupMessages({
 
 source("inst/scripts/option_a_final_helpers.R", local = FALSE)
 
-out_dir <- "results_option_a_final_100seeds"
+args <- commandArgs(trailingOnly = TRUE)
+out_dir <- if (length(args) >= 1L) args[1L] else "results_fullcov_vi_final_100seeds"
 benchmarks <- c("kepler", "kepler_real", "friedman_3layer", "sindy_3d")
 
 # 1. Load Option A Final 100-seed CSVs + UQ + Ablation
@@ -539,6 +540,12 @@ report_lines <- c(
   sprintf("Log-Lasso Exoplanet: supp=%.3f exact=%.3f exp_err=%.4f(%.4f) terms=%.2f rmse=%.4f(%.4f)",
           mean(log_lasso_real$structural_recovery), mean(log_lasso_real$exact_law), mean(log_lasso_real$exp_err), stats::sd(log_lasso_real$exp_err),
           mean(log_lasso_real$n_terms), mean(log_lasso_real$test_rmse), stats::sd(log_lasso_real$test_rmse)),
+  "",
+  "--- UQ CALIBRATION SUMMARY (100-Seed Conditional Posterior) ---",
+  utils::capture.output(print(uq_df, digits = 4, row.names = FALSE)),
+  "",
+  "--- MATCHED 10-SEED ABLATION SUMMARY ---",
+  utils::capture.output(print(abl_df, digits = 4, row.names = FALSE)),
   "",
   "--- JOINT 4-TASK x 9-METHOD GLMM FIXED EFFECTS (oracle=c(0.005, 0.01698, 1.0, 0.050)) ---",
   utils::capture.output(print(joint_fe, digits = 4, row.names = FALSE)),

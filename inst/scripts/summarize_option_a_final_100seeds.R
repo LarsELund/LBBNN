@@ -15,7 +15,8 @@ suppressPackageStartupMessages({
 
 source("inst/scripts/option_a_final_helpers.R", local = FALSE)
 
-out_dir <- "results_option_a_final_100seeds"
+args <- commandArgs(trailingOnly = TRUE)
+out_dir <- if (length(args) >= 1L) args[1L] else "results_fullcov_vi_final_100seeds"
 pre_dir <- "results_option_a_100seeds"
 benchmarks <- c("kepler", "sindy_3d", "kepler_real", "friedman_3layer")
 
@@ -112,23 +113,25 @@ binary_metrics <- c(
   "functional_exact_pre", "functional_exact_post"
 )
 all_metrics <- c(
-  "raw_edges", "pre_edges", "edges", "raw_terms", "pre_terms", "terms",
+  "k_free", "raw_edges", "pre_edges", "edges", "raw_terms", "pre_terms", "terms",
   "raw_var_tpr", "var_tpr", "raw_var_fpr", "var_fpr",
   "support_recovery", "exact_pre", "exact_post",
   "strict_exact_pre", "strict_exact_post",
   "functional_exact_pre", "functional_exact_post",
   "exp_err_pre", "exp_err_post",
-  "test_rmse_pre", "test_rmse_post",
+  "test_rmse_pre", "test_rmse_post", "test_rmse_vi",
   "test_r2_pre", "test_r2_post", "clean_r2_post",
   "pi95_cov", "pi95_cov_q1", "pi95_cov_q2", "pi95_cov_q3",
   "pi95_width", "test_nll", "ci95_mean_cov", "ci95_mean_width",
-  "sigma_hat_post", "beta_ci95_cov", "sec"
+  "sigma_hat_post", "beta_ci95_cov",
+  "ll_pi95_cov", "ll_ci95_mean_cov", "ll_test_nll", "vi_post_sec", "sec"
 )
 
 sum_rows <- list()
 for (bm in benchmarks) {
   d <- opt_list[[bm]]
   for (mc in all_metrics) {
+    if (!(mc %in% names(d))) next
     v <- as.numeric(d[[mc]])
     v <- v[is.finite(v)]
     if (length(v) == 0L) next
@@ -181,9 +184,16 @@ for (bm in benchmarks) {
   mwid <- stat_col("ci95_mean_width")
   shat <- stat_col("sigma_hat_post")
   b95 <- stat_col("beta_ci95_cov")
+  kf <- if ("k_free" %in% names(d)) stat_col("k_free") else c(mean = NA_real_)
+  vsec <- if ("vi_post_sec" %in% names(d)) stat_col("vi_post_sec") else c(mean = NA_real_)
+  ll_m95 <- if ("ll_ci95_mean_cov" %in% names(d)) stat_col("ll_ci95_mean_cov") else c(mean = NA_real_)
+  sup_idx <- which(d$support_recovery == 1L & is.finite(d$ci95_mean_cov))
+  ex_col <- if (bm == "friedman_3layer") d$strict_exact_post else d$exact_post
+  ex_idx <- which(ex_col == 1L & is.finite(d$ci95_mean_cov))
   uq_rows[[bm]] <- data.frame(
     benchmark = bm,
     n = 100L,
+    k_free_mean = kf[["mean"]],
     true_sigma_eps = true_sigmas[[bm]],
     sigma_hat_mean = shat[["mean"]],
     sigma_hat_ci_lo = shat[["lo"]],
@@ -197,9 +207,15 @@ for (bm in benchmarks) {
     pi95_width = pwid[["mean"]],
     test_nll = nll[["mean"]],
     ci95_mean_cov = m95[["mean"]],
+    ci95_mean_cov_support = if (length(sup_idx) > 0L) mean(d$ci95_mean_cov[sup_idx]) else NA_real_,
+    ci95_mean_support_n = length(sup_idx),
+    ci95_mean_cov_exact = if (length(ex_idx) > 0L) mean(d$ci95_mean_cov[ex_idx]) else NA_real_,
+    ci95_mean_exact_n = length(ex_idx),
     ci95_mean_width = mwid[["mean"]],
     beta_ci95_cov = b95[["mean"]],
     beta_ci95_n = as.integer(b95[["n"]]),
+    ll_ci95_mean_cov = ll_m95[["mean"]],
+    vi_sec_mean = vsec[["mean"]],
     stringsAsFactors = FALSE
   )
 }
@@ -837,7 +853,7 @@ for (i in seq_len(nrow(abl_sum_df))) {
 rep_lines <- c(
   rep_lines,
   "",
-  "## 7. 100-Seed Held-Out UQ Calibration & Sharpness Summary (Student-$t_{\\nu_r}$ Readout)",
+  "## 7. 100-Seed Held-Out UQ Calibration & Sharpness Summary (Full-Covariance Cholesky VI + CAVI q*(sigma^2))",
   "",
   "| Benchmark | True $\\sigma_\\epsilon$ | $\\hat{\\sigma}_{\\text{post}}$ | 95% PI Coverage [95% CI] | 95% PI Width | Test NLL | Mean 95% CI Cov. | Mean 95% CI Width | $\\beta$ 95% CI Cov. ($n$) |",
   "|---|---:|---:|---:|---:|---:|---:|---:|---:|"

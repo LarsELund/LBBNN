@@ -152,7 +152,9 @@ test_that("Toy 4-variable Logic recovery outputs (x1 & !x2)", {
     input_skip = TRUE,
     flow = FALSE,
     device = "cpu",
-    activations = layer_acts
+    activations = layer_acts,
+    use_concrete = TRUE,
+    rho_init = -2.0
   )
 
   train_symbolic_lbbnn(
@@ -162,6 +164,8 @@ test_that("Toy 4-variable Logic recovery outputs (x1 & !x2)", {
     train_dl = dl,
     debias_epochs = 100,
     snap_rationals = TRUE,
+    post_mode = "laplace_nig_subspace",
+    prior_sd_post = 10.0,
     verbose = FALSE
   )
 
@@ -561,5 +565,212 @@ test_that("snap_bottom_up_laplace escapes single-edge collinearity valleys via n
   expect_identical(as.matrix(l1$alpha_active_path$detach()$cpu()), pre_l1_act)
   expect_identical(as.matrix(l2$alpha_active_path$detach()$cpu()), pre_l2_act)
   expect_identical(as.matrix(ol$alpha_active_path$detach()$cpu()), pre_ol_act)
+})
+
+test_that("forward_symbolic_mpm_functional matches MPM forward and post_train_fullcov_vi captures correlations", {
+  skip_if_not(torch_available())
+  torch::torch_set_num_threads(1L)
+  set.seed(2026)
+  torch::torch_manual_seed(2026)
+
+  # Part 1: Functional equivalence on multi-layer clog/exp/sin/square/id with snapped constant
+  n_eq <- 60L
+  x_eq <- matrix(runif(n_eq * 4L, min = 0.6, max = 2.2), nrow = n_eq, ncol = 4L)
+  x_eq_t <- torch::torch_tensor(x_eq, dtype = torch::torch_float32(), device = "cpu")
+  sizes_eq <- c(4L, 6L, 4L, 1L)
+  acts_eq <- list(
+    list(clog = 2L, id = 2L, sin = 1L, square = 1L),
+    list(exp = 2L, id = 1L, sin = 1L)
+  )
+  priors_eq <- compute_symbolic_priors(sizes_eq, acts_eq, base_prior = 0.25, input_skip = TRUE)
+  inits_eq <- matrix(rep(c(-0.5, 1.5), 3L), nrow = 2L, ncol = 3L)
+  m_eq <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes_eq, prior = priors_eq,
+    std = rep(5.0, 3L), inclusion_inits = inits_eq, activations = acts_eq,
+    input_skip = TRUE, flow = FALSE, device = "cpu",
+    use_concrete = FALSE, rho_init = -3.5
+  )
+  m_eq$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+  l1_eq <- m_eq$layers$children[[1L]]
+  l2_eq <- m_eq$layers$children[[2L]]
+  ol_eq <- m_eq$out_layer
+  torch::with_no_grad({
+    l1_eq$alpha_active_path$zero_()
+    l1_eq$alpha_active_path[1L, 1L]$fill_(1.0)
+    l1_eq$alpha_active_path[2L, 2L]$fill_(1.0)
+    l1_eq$alpha_active_path[3L, 3L]$fill_(1.0)
+    l1_eq$alpha_active_path[5L, 4L]$fill_(1.0)
+    l1_eq$bias_active <- c(FALSE, FALSE, TRUE, FALSE, TRUE, FALSE)
+    l1_eq$weight_mean[5L, 4L]$fill_(pi)
+    l1_eq$snapped_rationals <- list("5_4" = list(row = 5L, col = 4L, q_val = pi))
+    l1_eq$weight_grad_mask[5L, 4L]$fill_(0.0)
+
+    l2_eq$alpha_active_path$zero_()
+    l2_eq$alpha_active_path[1L, 1L]$fill_(1.0)
+    l2_eq$alpha_active_path[1L, 2L]$fill_(1.0)
+    l2_eq$alpha_active_path[3L, 5L]$fill_(1.0)
+    l2_eq$alpha_active_path[4L, 3L]$fill_(1.0)
+    l2_eq$bias_active <- c(FALSE, FALSE, TRUE, FALSE)
+
+    ol_eq$alpha_active_path$zero_()
+    ol_eq$alpha_active_path[1L, 1L]$fill_(1.0)
+    ol_eq$alpha_active_path[1L, 3L]$fill_(1.0)
+    ol_eq$alpha_active_path[1L, 4L]$fill_(1.0)
+    ol_eq$alpha_active_path[1L, 4L + 3L]$fill_(1.0)
+    ol_eq$bias_active <- TRUE
+  })
+
+  pmap_eq <- build_mpm_param_map(m_eq)
+  theta_eq_t <- torch::torch_tensor(pmap_eq$theta_init, dtype = torch::torch_float32(), device = "cpu")
+  y_ref <- as.matrix(m_eq(x_eq_t, MPM = TRUE)$detach()$cpu())
+  y_func_1d <- as.matrix(forward_symbolic_mpm_functional(m_eq, x_eq_t, theta_eq_t, pmap_eq)$detach()$cpu())
+  expect_lt(max(abs(y_func_1d - y_ref)), 1e-6)
+
+  theta_batch <- theta_eq_t$unsqueeze(1L)$expand(c(4L, pmap_eq$k_free))
+  y_func_batch <- forward_symbolic_mpm_functional(m_eq, x_eq_t, theta_batch, pmap_eq)$detach()$cpu()
+  expect_equal(as.integer(dim(y_func_batch)), c(4L, n_eq, 1L))
+  expect_lt(max(abs(as.matrix(y_func_batch[3L, , , drop = FALSE]$squeeze(1L)) - y_ref)), 1e-6)
+
+  # Part 2: 2-parameter coupled collinear toy problem
+  n_toy <- 250L
+  z_shared <- rnorm(n_toy)
+  x1_toy <- z_shared + rnorm(n_toy, 0.0, 0.25)
+  x2_toy <- z_shared + rnorm(n_toy, 0.0, 0.25)
+  x_toy <- cbind(x1_toy, x2_toy)
+  y_toy <- 2.0 * x1_toy - 1.0 * x2_toy + rnorm(n_toy, 0.0, 0.2)
+  dl_toy <- torch::dataloader(torch::tensor_dataset(
+    torch::torch_tensor(x_toy, dtype = torch::torch_float32()),
+    torch::torch_tensor(y_toy, dtype = torch::torch_float32())
+  ), batch_size = n_toy, shuffle = FALSE)
+
+  sizes_toy <- c(2L, 1L, 1L)
+  acts_toy <- list(list(id = 1L))
+  priors_toy <- compute_symbolic_priors(sizes_toy, acts_toy, base_prior = 0.5, input_skip = TRUE)
+  inits_toy <- matrix(c(-0.5, 1.5, -0.5, 1.5), nrow = 2L, ncol = 2L)
+  m_toy <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes_toy, prior = priors_toy,
+    std = rep(5.0, 2L), inclusion_inits = inits_toy, activations = acts_toy,
+    input_skip = TRUE, flow = FALSE, device = "cpu", use_concrete = FALSE, rho_init = -3.5
+  )
+  m_toy$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+  ol_toy <- m_toy$out_layer
+  l1_toy <- m_toy$layers$children[[1L]]
+  ol_toy$bias_active <- FALSE
+  torch::with_no_grad({
+    l1_toy$alpha_active_path$zero_()
+    ol_toy$alpha_active_path$zero_()
+    ol_toy$alpha_active_path[1L, 2L]$fill_(1.0) # x1
+    ol_toy$alpha_active_path[1L, 3L]$fill_(1.0) # x2
+    ols_coef <- as.numeric(stats::coef(stats::lm(y_toy ~ x1_toy + x2_toy - 1)))
+    ol_toy$weight_mean$zero_()
+    ol_toy$weight_mean[1L, 2L]$fill_(ols_coef[1L])
+    ol_toy$weight_mean[1L, 3L]$fill_(ols_coef[2L])
+    ol_toy$bias_mean$zero_()
+  })
+  m_toy$readout_posterior <- list(sentinel = TRUE)
+
+  act_snap_l1 <- as.matrix(l1_toy$alpha_active_path$detach()$cpu())
+  act_snap_ol <- as.matrix(ol_toy$alpha_active_path$detach()$cpu())
+  w_snap_ol <- as.matrix(ol_toy$weight_mean$detach()$cpu())
+  snap_rat_l1 <- l1_toy$snapped_rationals
+  snap_rat_ol <- ol_toy$snapped_rationals
+
+  vi <- post_train_fullcov_vi(
+    LBBNN = m_toy, train_dl = dl_toy, prior_sd = 5.0,
+    steps = 400L, mc_draws = 32L, lr = 0.01, device = "cpu"
+  )
+
+  expect_equal(vi$k_free, 2L)
+  expect_true(all(is.finite(vi$mu)))
+  expect_true(all(is.finite(vi$Sigma)))
+  expect_true(all(diag(vi$L) > 0.0))
+  expect_equal(vi$L[upper.tri(vi$L)], 0.0)
+  eig_vals <- eigen(vi$Sigma, symmetric = TRUE, only.values = TRUE)$values
+  expect_true(all(eig_vals > 0.0))
+
+  corr_12 <- stats::cov2cor(vi$Sigma)[1L, 2L]
+  expect_lt(corr_12, -0.5)
+  expect_true(all(abs(vi$mu - ols_coef) < 0.1))
+
+  expect_identical(as.matrix(l1_toy$alpha_active_path$detach()$cpu()), act_snap_l1)
+  expect_identical(as.matrix(ol_toy$alpha_active_path$detach()$cpu()), act_snap_ol)
+  expect_identical(as.matrix(ol_toy$weight_mean$detach()$cpu()), w_snap_ol)
+  expect_identical(l1_toy$snapped_rationals, snap_rat_l1)
+  expect_identical(ol_toy$snapped_rationals, snap_rat_ol)
+  expect_identical(m_toy$readout_posterior, list(sentinel = TRUE))
+})
+
+test_that("post_train_conditional_posterior supports fullcov_vi, meanfield_vi, full_laplace, and mnf cleanly", {
+  skip_if_not(torch_available())
+  torch::torch_set_num_threads(1L)
+  set.seed(777)
+  torch::torch_manual_seed(777)
+
+  n_tr <- 180L
+  x_tr <- cbind(
+    runif(n_tr, -1.5, 1.5),
+    runif(n_tr, -1.5, 1.5)
+  )
+  y_tr <- 1.8 * sin(pi * 0.5 * x_tr[, 1]) + 0.7 * x_tr[, 2] + rnorm(n_tr, 0.0, 0.15)
+  dl_tr <- torch::dataloader(torch::tensor_dataset(
+    torch::torch_tensor(x_tr, dtype = torch::torch_float32()),
+    torch::torch_tensor(y_tr, dtype = torch::torch_float32())
+  ), batch_size = n_tr, shuffle = FALSE)
+
+  sizes <- c(2L, 3L, 1L)
+  acts <- list(list(sin = 1L, square = 1L, id = 1L))
+  priors <- compute_symbolic_priors(sizes, acts, base_prior = 0.4, input_skip = TRUE)
+  inits <- matrix(c(-0.5, 1.5, -0.5, 1.5), nrow = 2L, ncol = 2L)
+  m <- lbbnn_symbolic_net(
+    problem_type = "regression", sizes = sizes, prior = priors,
+    std = rep(5.0, 2L), inclusion_inits = inits, activations = acts,
+    input_skip = TRUE, flow = FALSE, device = "cpu"
+  )
+  m$set_debias_mode(TRUE, deterministic_mpm = TRUE)
+  l1 <- m$layers$children[[1L]]
+  ol <- m$out_layer
+  torch::with_no_grad({
+    l1$alpha_active_path$zero_()
+    l1$alpha_active_path[1L, 1L]$fill_(1.0)
+    l1$weight_mean$zero_()
+    l1$weight_mean[1L, 1L]$fill_(pi / 2.0)
+    l1$bias_mean$zero_()
+    l1$bias_active <- c(TRUE, FALSE, FALSE)
+
+    ol$alpha_active_path$zero_()
+    ol$alpha_active_path[1L, 1L]$fill_(1.0)
+    ol$alpha_active_path[1L, 3L + 2L]$fill_(1.0) # skip x2
+    ol$weight_mean$zero_()
+    ol$weight_mean[1L, 1L]$fill_(1.8)
+    ol$weight_mean[1L, 5L]$fill_(0.7)
+    ol$bias_mean$zero_()
+    ol$bias_active <- TRUE
+  })
+
+  pre_l1 <- as.matrix(l1$alpha_active_path$detach()$cpu())
+  pre_ol <- as.matrix(ol$alpha_active_path$detach()$cpu())
+  pre_s1 <- l1$snapped_rationals
+  pre_so <- ol$snapped_rationals
+
+  for (meth in c("fullcov_vi", "meanfield_vi", "full_laplace", "mnf")) {
+    cp <- post_train_conditional_posterior(
+      LBBNN = m, train_dl = dl_tr, method = meth,
+      prior_sd = 5.0, steps = 150L, mc_draws = 16L, lr = 0.01, device = "cpu"
+    )
+    expect_identical(cp$method, meth)
+    expect_equal(cp$k_free, 5L)
+    expect_true(all(is.finite(cp$invgamma_a)) && all(cp$invgamma_a > 0))
+    expect_true(all(is.finite(cp$invgamma_b)) && all(cp$invgamma_b > 0))
+    draws <- cp$sample_fn(200L)
+    expect_equal(dim(draws$theta), c(200L, 5L))
+    expect_equal(dim(draws$sigma2), c(200L, 1L))
+    expect_true(all(is.finite(draws$theta)))
+    expect_true(all(is.finite(draws$sigma2)) && all(draws$sigma2 > 0))
+    expect_true(all(apply(draws$theta, 2L, stats::sd) > 0))
+    expect_identical(as.matrix(l1$alpha_active_path$detach()$cpu()), pre_l1)
+    expect_identical(as.matrix(ol$alpha_active_path$detach()$cpu()), pre_ol)
+    expect_identical(l1$snapped_rationals, pre_s1)
+    expect_identical(ol$snapped_rationals, pre_so)
+  }
 })
 

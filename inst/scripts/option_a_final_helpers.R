@@ -519,11 +519,210 @@ compute_uq_metrics <- function(model, benchmark, dat, x_te_t, post_eval) {
   )
 }
 
+compute_conditional_posterior_uq <- function(model, benchmark, dat, x_te_t, post_eval, n_draws = 2000L) {
+  cp <- model$conditional_posterior
+  if (is.null(cp) || is.null(cp$sample_fn)) {
+    stop("model$conditional_posterior$sample_fn is missing")
+  }
+  pmap <- cp$param_map
+  k_free <- as.integer(cp$k_free)
+  q_out <- as.integer(model$sizes[length(model$sizes)])
+  n_te <- nrow(dat$x_test)
+  y_te_mat <- if (q_out == 1L) matrix(as.numeric(dat$y_test), ncol = 1L) else as.matrix(dat$y_test)
+
+  f_true_mat <- if (benchmark == "kepler") {
+    matrix((dat$x_test[, 1]^(1.0 / 3.0)) * (dat$x_test[, 2]^(2.0 / 3.0)), ncol = 1L)
+  } else if (benchmark == "friedman_3layer") {
+    matrix(
+      10.0 * sin(pi * dat$x_test[, 1] * dat$x_test[, 2]) +
+        20.0 * (dat$x_test[, 3] - 0.5)^2 +
+        10.0 * dat$x_test[, 4] +
+        5.0 * dat$x_test[, 5],
+      ncol = 1L
+    )
+  } else if (benchmark == "sindy_3d") {
+    as.matrix(dat$y_clean_test)
+  } else {
+    NULL
+  }
+
+  draws <- cp$sample_fn(n_draws)
+  theta_all <- draws$theta
+  sig2_all <- draws$sigma2
+
+  F_draws <- array(0.0, dim = c(n_draws, n_te, q_out))
+  torch::with_no_grad({
+    if (k_free == 0L) {
+      f0 <- as.matrix(forward_symbolic_mpm_functional(model, x_te_t, NULL, pmap)$cpu())
+      for (s in seq_len(n_draws)) {
+        F_draws[s, , ] <- f0
+      }
+    } else {
+      chunk_sz <- 250L
+      starts <- seq.int(1L, n_draws, by = chunk_sz)
+      for (st in starts) {
+        en <- min(n_draws, st + chunk_sz - 1L)
+        th_t <- torch::torch_tensor(theta_all[st:en, , drop = FALSE], dtype = torch::torch_float32(), device = pmap$device)
+        out_c <- forward_symbolic_mpm_functional(model, x_te_t, th_t, pmap)
+        F_draws[st:en, , ] <- as.array(out_c$cpu())
+      }
+    }
+  })
+
+  F_bar <- matrix(0.0, nrow = n_te, ncol = q_out)
+  cov_vec <- numeric(q_out)
+  wid_vec <- numeric(q_out)
+  nll_vec <- numeric(q_out)
+  mcov_vec <- rep(NA_real_, q_out)
+  mwid_vec <- rep(NA_real_, q_out)
+  sig_hat_vec <- numeric(q_out)
+
+  for (r in seq_len(q_out)) {
+    F_r <- matrix(F_draws[, , r], nrow = n_draws, ncol = n_te)
+    F_bar[, r] <- colMeans(F_r)
+
+    sig2_draws <- pmax(as.numeric(sig2_all[, r]), 1e-24)
+    sig_draws <- sqrt(sig2_draws)
+    sig_hat_vec[r] <- sqrt(cp$invgamma_b[r] / pmax(cp$invgamma_a[r] - 1.0, 1e-6))
+
+    eps_mat <- matrix(stats::rnorm(n_draws * n_te), nrow = n_draws, ncol = n_te)
+    Y_pred_r <- F_r + sweep(eps_mat, 1L, sig_draws, `*`)
+    pi_q <- apply(Y_pred_r, 2L, stats::quantile, probs = c(0.025, 0.975), names = FALSE)
+    y_obs_r <- y_te_mat[, r]
+    cov_vec[r] <- mean(y_obs_r >= pi_q[1L, ] & y_obs_r <= pi_q[2L, ])
+    wid_vec[r] <- mean(pi_q[2L, ] - pi_q[1L, ])
+
+    sig2_mat <- matrix(sig2_draws, nrow = n_draws, ncol = n_te)
+    y_mat <- matrix(y_obs_r, nrow = n_draws, ncol = n_te, byrow = TRUE)
+    log_dens <- -0.5 * (log(2.0 * pi) + log(sig2_mat) + (y_mat - F_r)^2 / sig2_mat)
+    m_col <- apply(log_dens, 2L, max)
+    lppd_i <- m_col + log(colMeans(exp(sweep(log_dens, 2L, m_col, `-`))))
+    nll_vec[r] <- mean(-lppd_i)
+
+    if (!is.null(f_true_mat)) {
+      ci_q <- apply(F_r, 2L, stats::quantile, probs = c(0.025, 0.975), names = FALSE)
+      ft_r <- f_true_mat[, r]
+      mcov_vec[r] <- mean(ft_r >= ci_q[1L, ] & ft_r <= ci_q[2L, ])
+      mwid_vec[r] <- mean(ci_q[2L, ] - ci_q[1L, ])
+    }
+  }
+
+  vi_test_rmse <- sqrt(mean((F_bar - y_te_mat)^2))
+
+  vi_beta_cov <- NA_real_
+  rp <- model$readout_posterior
+  if (!is.null(rp) && !is.null(rp$equations) && benchmark != "kepler_real" && k_free > 0L) {
+    p_eff <- ncol(dat$x_train)
+    n_hid <- length(model$layers$children)
+    out_layer_idx <- n_hid + 1L
+    n_last <- as.integer(model$layers$children[[n_hid]]$out_features)
+    reach <- compute_hidden_reachability(model, p_eff)
+    R_last <- reach[[n_hid]]
+    meta <- pmap$meta
+
+    check_vi_ci <- function(r_out, c_in, target_val) {
+      idx <- which(meta$layer == out_layer_idx & meta$kind == "weight" & meta$row == r_out & meta$col == c_in)
+      if (length(idx) != 1L) return(NA_real_)
+      fi <- meta$flat_idx[idx]
+      b_vec <- theta_all[, fi]
+      qs <- stats::quantile(b_vec, probs = c(0.025, 0.975), names = FALSE)
+      if (!all(is.finite(qs))) return(NA_real_)
+      as.numeric(qs[1L] <= target_val && target_val <= qs[2L])
+    }
+
+    if (benchmark == "kepler" && identical(as.integer(post_eval$exact_recovery), 1L)) {
+      eq1 <- rp$equations[[1L]]
+      l2 <- model$layers$children[[2L]]
+      exp_rows <- which(l2$act_vec == "exp")
+      act_exp <- intersect(exp_rows, eq1$col_idx[eq1$col_idx > 0L & eq1$col_idx <= n_last])
+      if (length(act_exp) == 1L) {
+        b_exp <- as.numeric(l2$bias_mean[act_exp[1L]]$detach()$cpu())
+        if (is.finite(b_exp) && abs(b_exp) < 1e-6) {
+          vi_beta_cov <- check_vi_ci(1L, act_exp[1L], 1.0)
+        }
+      }
+    } else if (benchmark == "friedman_3layer" && identical(as.integer(post_eval$support_recovery), 1L)) {
+      eq1 <- rp$equations[[1L]]
+      hid_cols <- eq1$col_idx[eq1$col_idx > 0L & eq1$col_idx <= n_last]
+      hid_vars <- if (length(hid_cols) > 0L) which(colSums(R_last[hid_cols, , drop = FALSE]) > 0) else integer(0)
+      hits <- numeric(0)
+      for (pair in list(c(4L, 10.0), c(5L, 5.0))) {
+        v <- as.integer(pair[1L]); tv <- pair[2L]
+        if (!(v %in% hid_vars)) {
+          hc <- check_vi_ci(1L, n_last + v, tv)
+          if (is.finite(hc)) hits <- c(hits, hc)
+        }
+      }
+      if (length(hits) > 0L) vi_beta_cov <- mean(hits)
+    } else if (benchmark == "sindy_3d" && identical(as.integer(post_eval$exact_recovery), 1L)) {
+      hits <- numeric(0)
+      l2 <- model$layers$children[[2L]]
+      d1 <- as.integer(model$layers$children[[1L]]$out_features)
+      l2_act <- as.matrix(l2$alpha_active_path$detach()$cpu()) > 0.5
+      l2_w <- as.matrix(l2$weight_mean$detach()$cpu())
+      l2_b <- as.numeric(l2$bias_mean$detach()$cpu())
+
+      eq1 <- rp$equations[[1L]]
+      hid1 <- eq1$col_idx[eq1$col_idx > 0L & eq1$col_idx <= n_last]
+      hid_vars1 <- if (length(hid1) > 0L) which(colSums(R_last[hid1, , drop = FALSE]) > 0) else integer(0)
+      if (!(2L %in% hid_vars1)) {
+        hc <- check_vi_ci(1L, n_last + 2L, -1.0)
+        if (is.finite(hc)) hits <- c(hits, hc)
+      }
+      if (!(3L %in% hid_vars1)) {
+        hc <- check_vi_ci(1L, n_last + 3L, -1.0)
+        if (is.finite(hc)) hits <- c(hits, hc)
+      }
+      sin_rows_eq1 <- hid1[l2$act_vec[hid1] == "sin"]
+      if (length(sin_rows_eq1) == 1L) {
+        rs <- sin_rows_eq1[1L]
+        ac_s <- which(l2_act[rs, ])
+        if (length(ac_s) == 1L && ac_s[1L] == (d1 + 1L) && abs(l2_b[rs]) < 1e-5) {
+          ws <- l2_w[rs, ac_s[1L]]
+          if (abs(abs(ws) - 1.0) < 1e-3) {
+            hc <- check_vi_ci(1L, rs, sign(ws) * 1.5)
+            if (is.finite(hc)) hits <- c(hits, hc)
+          }
+        }
+      }
+
+      eq2 <- rp$equations[[2L]]
+      hid2 <- eq2$col_idx[eq2$col_idx > 0L & eq2$col_idx <= n_last]
+      hid_vars2 <- if (length(hid2) > 0L) which(colSums(R_last[hid2, , drop = FALSE]) > 0) else integer(0)
+      if (!(1L %in% hid_vars2)) {
+        hc <- check_vi_ci(2L, n_last + 1L, 1.0)
+        if (is.finite(hc)) hits <- c(hits, hc)
+      }
+      if (!(2L %in% hid_vars2)) {
+        hc <- check_vi_ci(2L, n_last + 2L, 0.2)
+        if (is.finite(hc)) hits <- c(hits, hc)
+      }
+      if (length(hits) > 0L) vi_beta_cov <- mean(hits)
+    }
+  }
+
+  list(
+    k_free = k_free,
+    test_rmse_vi = vi_test_rmse,
+    pi95_cov = mean(cov_vec),
+    pi95_cov_q1 = if (q_out == 3L) cov_vec[1L] else NA_real_,
+    pi95_cov_q2 = if (q_out == 3L) cov_vec[2L] else NA_real_,
+    pi95_cov_q3 = if (q_out == 3L) cov_vec[3L] else NA_real_,
+    pi95_width = mean(wid_vec),
+    test_nll = mean(nll_vec),
+    ci95_mean_cov = if (!is.null(f_true_mat)) mean(mcov_vec) else NA_real_,
+    ci95_mean_width = if (!is.null(f_true_mat)) mean(mwid_vec) else NA_real_,
+    sigma_hat_post = mean(sig_hat_vec),
+    beta_ci95_cov = vi_beta_cov
+  )
+}
+
 run_option_a_final_seed <- function(benchmark,
                                     seed,
                                     git_sha = "UNCOMMITTED",
                                     std_val = 5.0,
-                                    lambda_lr_mult = 2.5) {
+                                    lambda_lr_mult = 2.5,
+                                    post_uq_method = "fullcov_vi") {
   spec <- get_c0_benchmark_spec(benchmark = benchmark, seed = seed, std_val = std_val)
   dat <- spec$dat
 
@@ -556,15 +755,24 @@ run_option_a_final_seed <- function(benchmark,
     snap_rationals = TRUE,
     var_mode = "jeffreys_profile",
     post_mode = "unified_laplace_prune",
+    post_uq_method = post_uq_method,
     verbose = FALSE
   )
   sec_elapsed <- proc.time()[[3]] - t0
   model <- ms$model
   nested_post <- isTRUE(verify_strict_mpm_nesting(model))
 
-  # 1. Final Post-Snap Evaluation & Held-Out UQ Audit
+  # 1. Final Post-Snap Evaluation & Held-Out UQ Audit (Conditional Posterior + Legacy Student-t)
   post_eval <- evaluate_benchmark_state(model, benchmark, dat, x_te_t)
-  uq <- compute_uq_metrics(model, benchmark, dat, x_te_t, post_eval)
+  uq_ll <- compute_uq_metrics(model, benchmark, dat, x_te_t, post_eval)
+  if (!is.null(model$conditional_posterior) && !identical(post_uq_method, "none")) {
+    t_uq0 <- proc.time()[[3]]
+    uq <- compute_conditional_posterior_uq(model, benchmark, dat, x_te_t, post_eval, n_draws = 2000L)
+    vi_post_sec <- as.numeric(model$conditional_posterior$fit_sec) + (proc.time()[[3]] - t_uq0)
+  } else {
+    uq <- c(list(k_free = NA_integer_, test_rmse_vi = post_eval$test_rmse), uq_ll)
+    vi_post_sec <- 0.0
+  }
 
   # 2. Pre-Snap Evaluation (Pruned, Before Farey Snapping)
   stopifnot(!is.null(model$presnap_state))
@@ -588,6 +796,7 @@ run_option_a_final_seed <- function(benchmark,
     config_id = "C0",
     git_sha = as.character(git_sha),
     best_restart = as.integer(ms$best_restart),
+    k_free = as.integer(uq$k_free),
     raw_edges = as.integer(raw_eval$edges),
     raw_terms = as.integer(raw_eval$terms),
     raw_exp_n = as.integer(raw_eval$active_exp),
@@ -618,6 +827,7 @@ run_option_a_final_seed <- function(benchmark,
     exp_err_post = as.numeric(post_eval$exp_err),
     test_rmse_pre = as.numeric(pre_eval$test_rmse),
     test_rmse_post = as.numeric(post_eval$test_rmse),
+    test_rmse_vi = as.numeric(uq$test_rmse_vi),
     test_r2_pre = as.numeric(pre_eval$test_r2),
     test_r2_post = as.numeric(post_eval$test_r2),
     pi95_cov = as.numeric(uq$pi95_cov),
@@ -630,6 +840,10 @@ run_option_a_final_seed <- function(benchmark,
     ci95_mean_width = as.numeric(uq$ci95_mean_width),
     sigma_hat_post = as.numeric(uq$sigma_hat_post),
     beta_ci95_cov = as.numeric(uq$beta_ci95_cov),
+    ll_pi95_cov = as.numeric(uq_ll$pi95_cov),
+    ll_ci95_mean_cov = as.numeric(uq_ll$ci95_mean_cov),
+    ll_test_nll = as.numeric(uq_ll$test_nll),
+    vi_post_sec = round(vi_post_sec, 2),
     sec = round(sec_elapsed, 2),
     formula_pre = as.character(pre_eval$formula),
     formula_post = as.character(post_eval$formula),

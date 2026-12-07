@@ -15,7 +15,8 @@ suppressPackageStartupMessages({
 source("inst/scripts/option_a_final_helpers.R", local = FALSE)
 verify_v12_split_parity()
 
-out_dir <- "results_option_a_final_100seeds"
+args <- commandArgs(trailingOnly = TRUE)
+out_dir <- if (length(args) >= 1L) args[1L] else "results_option_a_final_100seeds"
 abl_raw_csv <- file.path(out_dir, "ablation_c0_ab_raw.csv")
 abl_csv <- file.path(out_dir, "ablation_c0_10seeds.csv")
 abl_sum_csv <- file.path(out_dir, "ablation_c0_summary.csv")
@@ -49,7 +50,7 @@ run_ab_ablation_seed <- function(benchmark, seed, gsha, k_win) {
 
   # Stage A: A_Stage1_RawMPM (same Stage-2 winning restart k_win, post_mode = "none")
   m_a_saved <- LBBNN:::snapshot_mpm_state(m_k)
-  LBBNN:::run_stage2_post(LBBNN = m_k, train_dl = train_full, device = "cpu", post_mode = "none")
+  LBBNN:::run_stage2_post(LBBNN = m_k, train_dl = train_full, device = "cpu", post_mode = "none", post_uq_method = "none")
   nested_a <- isTRUE(verify_strict_mpm_nesting(m_k))
   ev_a <- evaluate_benchmark_state(m_k, benchmark, dat, x_te_t)
 
@@ -62,7 +63,7 @@ run_ab_ablation_seed <- function(benchmark, seed, gsha, k_win) {
     device = "cpu", debias_epochs = 150L, snap_rationals = FALSE,
     prior_sd_post = 5.0, var_mode = "jeffreys_profile",
     sigma2_hat = s1_k$sigma2_hat,
-    post_mode = "fixed_mask_map", verbose = FALSE
+    post_mode = "fixed_mask_map", post_uq_method = "none", verbose = FALSE
   )
   t_b <- (proc.time()[[3]] - t_b0) + t_s1
   nested_b <- isTRUE(verify_strict_mpm_nesting(m_k))

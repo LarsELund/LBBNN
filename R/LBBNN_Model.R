@@ -90,8 +90,8 @@ lbbnn_net <- torch::nn_module(
                         custom_act = NULL, link = NULL, nll = NULL,
                         bias_inclusion_prob = FALSE, activations = NULL,
                         sigma_logic = 0.28, tau_logic = 5.0,
-                        logic_mode = "product_tnorm", use_concrete = TRUE,
-                        rho_init = -2.0) {
+                        logic_mode = "product_tnorm", use_concrete = FALSE,
+                        rho_init = -3.5) {
     self$device <- device
     self$layers <- torch::nn_module_list()
     self$problem_type <- problem_type

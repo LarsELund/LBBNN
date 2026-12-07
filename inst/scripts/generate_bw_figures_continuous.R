@@ -22,14 +22,17 @@ COL_FILL   <- "#D9D9D9"
 COL_PALE   <- "#E8E8E8"
 COL_WHITE  <- "#FFFFFF"
 
-ptd      <- readRDS("results_option_a_final_100seeds/paper_table_data.rds")
+args <- commandArgs(trailingOnly = TRUE)
+data_dir <- if (length(args) >= 1L) args[1L] else "results_fullcov_vi_final_100seeds"
+
+ptd      <- readRDS(file.path(data_dir, "paper_table_data.rds"))
 opt_list <- ptd$opt_list
 task_dfs <- ptd$task_dfs
 glmm_pt  <- ptd$per_task_glmm
 joint_fe <- ptd$joint_fe
 uq_df    <- ptd$uq_df
 abl_sum  <- ptd$abl_df
-abl_raw  <- utils::read.csv("results_option_a_final_100seeds/ablation_c0_10seeds.csv", stringsAsFactors = FALSE)
+abl_raw  <- utils::read.csv(file.path(data_dir, "ablation_c0_10seeds.csv"), stringsAsFactors = FALSE)
 raw_real_b <- utils::read.csv("results_baselines/kepler_real/raw_kepler_real_baselines.csv", stringsAsFactors = FALSE)
 df_real_v12 <- utils::read.csv("results_baselines/kepler_real/summary_kepler_real_genuine.csv", stringsAsFactors = FALSE)
 load("data/exoplanet.rda")
@@ -701,7 +704,7 @@ save_dual("fig6_baseline_comparisons", width = 12.2, height = 9.0, plot_fn = fun
   x_d    <- seq_len(4)
   plot(NA, xlim = c(0.5, 4.5), ylim = c(62, 108), xaxt = "n",
        xlab = "", ylab = "Empirical 95% Coverage (%)",
-       main = expression(paste("(d) 100-Seed Held-Out Student-", italic(t)[nu], " UQ Calibration")), las = 1)
+       main = expression(paste("(d) 100-Seed Held-Out Full-Cov VI UQ Calibration")), las = 1)
   draw_grid_h(seq(65, 100, by = 5)); draw_grid_v(x_d)
   abline(h = 95, lty = 2, col = COL_BLACK, lwd = 1.8)
   draw_padded_text(1.4, 95, "Nominal 95%", cex = 0.75, font = 2, col = COL_BLACK)
