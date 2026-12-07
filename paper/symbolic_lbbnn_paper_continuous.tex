@@ -1,0 +1,938 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{amsthm}
+\newtheorem{proposition}{Proposition}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{microtype}
+
+\definecolor{darkblue}{RGB}{20,60,120}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=darkblue,
+  citecolor=darkblue,
+  urlcolor=darkblue
+}
+
+\title{\textbf{Neuro-Symbolic Input-Skip Latent Binary Bayesian Neural Networks:\\ Differentiable Structural Learning, Rational Law Recovery, and Uncertainty Quantification}}
+
+\author{
+  Aliaksandr Hubin\\
+  \small Faculty of Chemistry, Biotechnology and Food Science,\\
+  \small Norwegian University of Life Sciences, {\AA}s, Norway\\
+  \small Integreat, Norwegian Centre for Knowledge-Driven Machine Learning,\\
+  \small Department of Mathematics, University of Oslo, Oslo, Norway\\
+  \small Norwegian Computing Center, Oslo, Norway\\
+  \small \texttt{aliaksah@math.uio.no}
+}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We introduce Neuro-Symbolic Input-Skip Latent Binary Bayesian Neural Networks (\texttt{Symbolic-LBBNN}), a differentiable Bayesian framework for discovering parsimonious closed-form algebraic equations, fractional power laws, and multivariate dynamical systems with calibrated uncertainty directly from noisy data. Our architecture replaces homogeneous piecewise-linear activations in input-skip LBBNNs with domain-safe symbolic primitives and logarithmic-exponential ($\sigma_{\text{clog}} \to \sigma_{\exp}$) pathways that parameterize multivariate fractional power laws continuously in exponent space. To enforce structural parsimony without brittle multi-scale prior heuristics, we assign operator-complexity and depth penalties inside the spike-and-slab inclusion priors alongside a single shared Gaussian slab prior ($\sigma_w = 5.0$) used identically across variational learning and post-training. In Phase~I, variational structural learning employs the pure Local Reparameterization Trick (LRT) with immediate linear Kullback--Leibler warmup and decoupled Adam logit preconditioning ($\lambda$-learning-rate multiplier $2.5\times$) to suppress ghost connections cleanly. In Phase~II, conditional on the extracted active-path Median Probability Model (MPM), unified top-down Laplace pruning eliminates redundant parallel pathways strictly within the MPM subspace, after which bottom-up conditional maximum a posteriori (MAP) Farey snapping applies Laplace Bayes factors---testing both single weights and neuron-joint rational exponent vectors with conditional sibling refitting---to reduce continuous exponents and trigonometric phases to exact rationals. Across 400 primary Monte Carlo replications spanning four continuous benchmarks under one single universal configuration---complemented by a 160-run matched Stage-I to Stage-II ablation and a 100-seed held-out Student-$t_{\nu_r}$ coverage audit---\texttt{Symbolic-LBBNN} achieves $100\%$ support and $99\%$ exact rational law recovery of synthetic Kepler's third law $a = c_G M_*^{1/3}T^{2/3}$ ($L_1$ exponent error $0.00001$ mean, $2.98 \times 10^{-8}$ median, oracle $\mathrm{RMSE} = 0.0050$), the lowest held-out prediction error of any evaluated method on observational NASA exoplanets ($0.0187\,\text{AU}$, $R^2 = 1.0000$, $1.35\times$ to $194\times$ lower Gamma RMSE than competing baselines, $66\%$ strict zero-confounder exact recovery, and $97.2\%$ nominal $95\%$ prediction-interval coverage), $98\%$ exact covariate support and $63\%$ strict ($76\%$ functional) closed-form recovery of $\sin(\pi X_1 X_2)$ on 3-layer Friedman \#1 ($\mathrm{RMSE} = 1.033$, $3.48$ terms), and $100\%$ exact 3D R\"ossler--Lorenz ODE system discovery at the oracle noise floor ($\mathrm{RMSE} = 0.0501$, $7.37$ terms, $94.9\%$ predictive coverage).
+\end{abstract}
+
+\noindent\textbf{Keywords:} Latent Binary Bayesian Neural Networks, Local Reparameterization Trick, Bayesian Laplace Post-Training, Bayesian Generalized Nonlinear Models, Symbolic Regression, Uncertainty Quantification
+
+\section{Introduction}
+\label{sec:intro}
+
+A foundational tension in modern statistical modeling lies between the expressive flexibility of deep neural networks and the mechanistic interpretability of classical parsimonious regression. In the physical, biological, and epidemiological sciences, predictive accuracy alone is rarely sufficient; researchers seek compact mathematical expressions, such as algebraic power laws, trigonometric conservation identities, or ordinary differential equations, that extrapolate reliably beyond the training domain and admit domain-specific theoretical verification \citep{udrescu2020ai, la2021contemporary}. Standard deep neural networks approximate such relationships through dense compositions of piecewise-linear or sigmoidal units. Even when post-hoc attribution measures are applied, the resulting representations remain distributed across hundreds of parameters and fail to extrapolate when covariates shift outside the convex hull of the training support \citep{rudin2019stop}.
+
+To recover explicit functional forms in continuous domains, two classical algorithmic traditions have developed in parallel. Symbolic Regression (SR) searches over combinatorial families of mathematical expressions using evolutionary genetic programming, Pareto-front tournament selection, or nonlinear least-squares local search \citep{koza1992genetic, burlacu2020operon, la2021contemporary, cranmer2023interpretable}, while classical Fractional Polynomials (FPs; \citealp{royston1994regression}) model smooth nonlinear response curves by selecting power transformations $x^p$ from a restricted discrete grid $p \in \{-2, -1, -0.5, 0, 0.5, 1, 2, 3\}$. Concurrently, differentiable Equation Learner (EQL) networks \citep{martius2016extrapolation, sahoo2018learning, kim2020integration} embed elementary primitives ($\sin, \cos, \exp, \log$, and multiplication) inside feedforward neural architectures trained under frequentist $\ell_1$ or $\ell_{0.5}$ penalties, though unprotected singularities, uncalibrated depth penalties, and continuous $\ell_1$ parameter shrinkage often hinder exact law recovery. In discrete binary domains, Logic Regression (LR; \citealp{ruczinski2003logic}) constructs higher-order Boolean conjunctions and disjunctions of binary predictors via combinatorial search or sampling \citep{hubin2020bayesian} over logic trees, providing interpretable decision rules in QTL genetic association and clinical risk studies.
+
+Within the Bayesian paradigm, these symbolic, fractional polynomial, and logical regression frameworks have been unified through formal model selection and uncertainty quantification. Specifically, Bayesian Logic Regression (BLR; \citealp{hubin2020bayesian}) and Bayesian Generalized Nonlinear Models (BGNLMs; \citealp{hubin2021bgnlm, sommerfelt2024evolutionary, hubin2025bgnlm}), as implemented in the \texttt{EMJMCMC} package on CRAN \citep{hubin2021emjmcmc} and its successor \texttt{FBMS} \citep{frommlet2025fbms}, formulate structure discovery as Bayesian variable selection over recursively composed nonlinear features, multiplicative interactions, and discrete structures. Notably, \citet{hubin2023fractional} demonstrated that multivariable Fractional Polynomials arise naturally as a constrained subclass of BGNLMs, replacing ad-hoc frequentist sequential testing with coherent posterior marginal model probabilities and Bayesian model averaging (BMA). By penalizing feature priors exponentially with operator complexity and exploring the transdimensional model space via Genetically Modified Mode Jumping Markov Chain Monte Carlo (GMJMCMC; \citealp{hubin2018mode, hubin2020bayesian}) or evolutionary variational inference \citep{sommerfelt2024evolutionary}, BGNLMs achieve strong parsimony across moderate feature spaces. Nevertheless, similarly to frequentist symbolic regressions, discrete evolutionary proposals face a structural bottleneck whenever the true law requires a specific multi-step nested composition or arbitrary fractional powers not pre-specified in the transformation grammar: for instance, recovering Kepler's third law $a = M_*^{1/3} T^{2/3}$ in a discrete tree grammar requires sequentially proposing $T^2$, multiplying by $M_*$ to form $M_* T^2$, and applying an explicit cube-root operator $\mathrm{troot}(M_* T^2)$, or, conversely, separately proposing $\mathrm{troot}(M_*)$ and $\mathrm{troot}(T^2)$ and multiplying them, before simpler additive surrogates saturate the finite feature population. The combinatorics becomes naturally even more tedious in recovering higher order nested functions.
+
+A complementary Bayesian deep learning direction is given by Latent Binary Bayesian Neural Networks (LBBNNs; \citealp{hubin2024sparse, skaaret2024flows, skaaret2024input, skaaret2026lbbnn}), which place spike-and-slab priors directly on the synaptic weights $\bm{W}^{(l)} \circ \bm{\Gamma}^{(l)}$ of a deep neural network to quantify structural and parameter uncertainty simultaneously. Variational inference for LBBNNs has progressed chronologically through several key methodological advances: first, continuous Concrete relaxations of the Bernoulli edge inclusion indicators \citep{maddison2016concrete} enabled end-to-end gradient optimization of spike-and-slab network topologies \citep{hubin2024sparse}; second, integrating the Local Reparameterization Trick (LRT; \citealp{kingma2015variational, skaaret2024flows}) transferred stochastic sampling from the high-dimensional weight matrices to the neuron pre-activations, substantially reducing Monte Carlo gradient variance; third, multiplicative Normalizing Flows (MNFs; \citealp{skaaret2024flows}) relaxed the mean-field Gaussian assumption to capture flexible, multimodal weight posteriors; and fourth, the input-skip LBBNN architecture \citep{skaaret2024input, skaaret2026lbbnn} concatenated the raw covariates $\bm{x}$ to every hidden layer's post-activations, allowing shallow linear effects to coexist with deeper pathways and enabling formal pruning of inactive edges via active paths in the Median Probability Model (MPM; \citealp{barbieri2004optimal}). However, because existing LBBNNs rely on homogeneous rectified linear, hyperbolic tangent, or other pre-specified activations, the pruned MPM model (unless collapsed to a linear model) still remains a black-box approximation rather than a closed-form symbolic equation.
+
+In this paper, we unite the symbolic expressiveness of BGNLMs and BFPs with the continuous differentiability and low-variance variational inference of LBBNNs by developing Neuro-Symbolic Input-Skip LBBNNs (\texttt{Symbolic-LBBNN}). Focusing here on continuous physical, nonlinear, and dynamical system discovery under one single universal configuration, we embed a heterogeneous bank of domain-safe symbolic primitives and $\sigma_{\text{clog}} \to \sigma_{\exp}$ fractional polynomial pathways directly into the input-skip LBBNN architecture under BGNLM-inspired depth and complexity priors and a single shared Gaussian slab variance $\sigma_w^2$ across all layers. We replace noisy Concrete gate sampling with pure LRT variational learning coupled with immediate linear Kullback--Leibler (KL) warmup and decoupled logit preconditioning ($\eta_\lambda = 2.5\,\eta_w$). Finally, realizing and formalizing the post-training concept suggested by \citet{hubin2024sparse}, we follow Phase~I MPM extraction with a unified Bayesian Laplace post-training phase strictly nested within $\mathcal{M}_{\text{MPM}}$: top-down marginal-posterior edge pruning resolves LRT/variational pathway redundancy, bottom-up conditional MAP Farey snapping tests single-weight and neuron-joint rational exponent hypotheses under full conditional optimization of correlated sibling parameters, and conjugate Student-$t_{\nu_r}$ readout posteriors deliver well-calibrated out-of-sample prediction and parameter uncertainty intervals. Extensions incorporating discrete Boolean logic gates via bimodal Gaussian mixture slabs remain an orthogonal direction discussed in Section~\ref{sec:future}.
+
+The remainder of the article is organized as follows. Section~\ref{sec:methods} presents the mathematical formulation of the Neuro-Symbolic Input-Skip LBBNN, the continuous operator library, the single-prior specification, and the pure-LRT variational and unified Bayesian Laplace post-training algorithms. Section~\ref{sec:experiments} details the generalized linear mixed-effects evaluation framework, the four continuous benchmark studies spanning synthetic and observational orbital mechanics, mixed trigonometric--polynomial regression, and 3D dynamical system discovery, the matched Stage-I to Stage-II ablation, and the 100-seed held-out UQ calibration audit. Section~\ref{sec:discussion} synthesizes our findings, discusses limitations and future extensions, and concludes the paper.
+
+\section{Methodology}
+\label{sec:methods}
+
+\subsection{Input-skip latent binary Bayesian neural networks}
+\label{sec:methods:arch}
+
+Consider data with $n$ observations $\mathcal{D} = \{(\bm{x}_i, \bm{y}_i)\}_{i=1}^n$, indexed by $i \in \{1, \dots, n\}$, with $p$-dimensional covariates $\bm{x}_i = (x_{i1}, \dots, x_{ip})^\top \in \mathbb{R}^p$ and $q$-dimensional response vector $\bm{y}_i = (y_{i1}, \dots, y_{iq})^\top \in \mathbb{R}^q$ ($q \ge 1$) and assume $\bm{y}_i|\bm{x}_i\sim \mathcal{F}(\bm\Theta(\bm{x}_i),\bm\Sigma)$ parametrized with conditional on covariates parameters $\bm\Theta(\bm{x}_i)\in \mathbb{R}^Q$ and possibly some homoskedastic parameters $\bm\Sigma\in\mathbb{R}^v$. 
+
+As depicted in Figure~\ref{fig:architecture}, an $L$-layer Input-Skip \texttt{Symbolic-LBBNN} \citep{skaaret2024input, skaaret2026lbbnn} defines a hierarchical composition over hidden layer post-activation vectors $\bm{u}_i^{(l)} = (u_{i1}^{(l)}, \dots, u_{i,n^{(l)}}^{(l)})^\top \in \mathbb{R}^{n^{(l)}}$ for layers $l = 1, \dots, L-1$, culminating in a generalized linear readout layer $l = L$ with $n^{(L)} = Q$ distributional parameter outputs\footnote{Think, for example, of mean and variance parameters of univariate Gaussians, or vectors of probabilities for Categorically distributed responses.}. To enable adaptive compositional depth, we set $\tilde{\bm{u}}_i^{(0)} = \bm{x}_i \in \mathbb{R}^p$ for the first hidden layer ($d_{\text{in}}^{(1)} = p$), and for every subsequent layer $l = 2, \dots, L$, we concatenate the raw input vector $\bm{x}_i$ directly to the previous hidden layer's post-activations:
+\begin{equation}
+\label{eq:input_skip_concat}
+\tilde{\bm{u}}_i^{(l-1)} = \begin{bmatrix} \bm{u}_i^{(l-1)} \\ \bm{x}_i \end{bmatrix} = \left[u_{i1}^{(l-1)}, \dots, u_{i,n^{(l-1)}}^{(l-1)}, x_{i1}, \dots, x_{ip}\right]^\top \in \mathbb{R}^{d_{\text{in}}^{(l)}}, \qquad d_{\text{in}}^{(l)} = n^{(l-1)} + p.
+\end{equation}
+
+In contrast to standard LBBNNs where all hidden neurons share a single homogeneous activation function, each hidden layer $l \in \{1, \dots, L-1\}$ in a Neuro-Symbolic LBBNN partitions its $n^{(l)}$ neurons across an ordered bank of heterogeneous mathematical operators $\bm{\sigma}^{(l)} = (\sigma_1^{(l)}, \dots, \sigma_{n^{(l)}}^{(l)})^\top$. Let $\bm{W}^{(l)} = (w_{jk}^{(l)}) \in \mathbb{R}^{n^{(l)} \times d_{\text{in}}^{(l)}}$ denote the continuous synaptic weight matrix of layer $l$ connecting incoming feature $k \in \{1, \dots, d_{\text{in}}^{(l)}\}$ to neuron $j \in \{1, \dots, n^{(l)}\}$, $\bm{\Gamma}^{(l)} = (\gamma_{jk}^{(l)}) \in \{0, 1\}^{n^{(l)} \times d_{\text{in}}^{(l)}}$ denote the corresponding matrix of latent binary inclusion indicators, and $\bm{b}^{(l)} = (b_1^{(l)}, \dots, b_{n^{(l)}}^{(l)})^\top \in \mathbb{R}^{n^{(l)}}$ denote the neuron bias vector. For hidden layers $l = 1, \dots, L-1$ and observation $i \in \{1, \dots, n\}$, the pre-activation $z_{ij}^{(l)}$ and post-activation $u_{ij}^{(l)}$ of neuron $j$ are given by
+\begin{equation}
+\label{eq:layer_forward}
+z_{ij}^{(l)} = \sum_{k=1}^{d_{\text{in}}^{(l)}} \gamma_{jk}^{(l)} w_{jk}^{(l)} \tilde{u}_{ik}^{(l-1)} + b_j^{(l)}, \qquad u_{ij}^{(l)} = \sigma_j^{(l)}\!\left(z_{ij}^{(l)}\right),
+\end{equation}
+and the output layer $l = L$ forms a $Q$-dimensional distributional regression vector of parameters $\hat{\bm{\eta}}(\bm{x}_i) = (\hat{\eta}_1(\bm{x}_i), \dots, \hat{\eta}_Q(\bm{x}_i))^\top \in \mathbb{R}^Q$ over all top-level hidden features and direct input-skip covariates:
+\begin{equation}
+\label{eq:output_readout}
+\hat{\eta}_r(\bm{x}_i) = u_{ir}^{(L)} = b_r^{(L)} + \sum_{k=1}^{d_{\text{in}}^{(L)}} \gamma_{rk}^{(L)} w_{rk}^{(L)} \tilde{u}_{ik}^{(L-1)}, \qquad r = 1, \dots, Q,
+\end{equation}
+linked to the conditional vector of parameters $\bm\Theta(\bm{x}_i)$: $\Theta_r(\bm{x}_{i}) = h_r^{-1}(\hat{\eta}_r(\bm{x}_i))$ for a suitable link function $h_r(\cdot)$. Lastly, if $\bm\Sigma\in\mathbb{R}^v$ parameters are present, they are modelled directly without conditioning on the covariates\footnote{For example, under Gaussian regression ($Q = q$, $h_r$ identity) with unknown component noise variances $\sigma_{\epsilon,r}^2$, we model only the mean parameters $\mu_r(\bm{x}_{i})$ through the LBBNN, while endowing each $\sigma_{\epsilon,r}^2 \in \bm{\Sigma}$ with the non-informative Jeffreys reference prior $p(\sigma_{\epsilon,r}^2) \propto 1/\sigma_{\epsilon,r}^2$ whose profile likelihood yields $\frac{n}{2}\log(\mathrm{MSE}_r + \varepsilon_\sigma)$ in both Phase~I and Phase~II.}.
+
+When all binary indicators are fixed to some states $\hat{\gamma}_{jk}^{(l)} \in \{0, 1\}$, Equation~\eqref{eq:output_readout} expands algebraically into a multivariate BGNLM linear predictor $\hat{\eta}_r(\bm{x}_i) = \beta_{r0} + \sum_{m \in \mathcal{A}_r} \beta_{rm} f_m(\bm{x}_i)$, where the basis functions $f_m(\bm{x}_i)$ correspond to the active paths conditional on $\hat{\gamma}_{jk}^{(l)} \in \{0, 1\}$ (with direct input-skip terms corresponding to depth-$0$ linear features, and edges outside active directed paths pruned without altering $\hat{\eta}_r(\bm{x}_i)$).
+
+\begin{figure}[t!]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    >=Latex,
+    font=\small,
+    inputnode/.style={circle, draw=black, fill=black!5, thick, minimum size=8.5mm, inner sep=1pt},
+    opbox/.style={rectangle, rounded corners=2pt, draw=black!85, fill=white, thick, text width=4.05cm, minimum height=1.18cm, align=center, inner sep=4pt},
+    skipbox/.style={rectangle, rounded corners=2pt, draw=black!80, fill=black!4, thick, align=center, inner sep=5pt},
+    act/.style={->, thick, black},
+    pruned/.style={->, densely dotted, line width=0.7pt, black!45},
+    skippath/.style={->, dashed, thick, black!75}
+  ]
+    % Column 1: Inputs
+    \node[inputnode] (x1) at (0, 2.35) {$x_{i1}$};
+    \node[inputnode] (x2) at (0, 1.15) {$x_{i2}$};
+    \node[inputnode] (x3) at (0, -0.05) {$x_{i3}$};
+    \node at (0, -0.85) {$\vdots$};
+    \node[inputnode] (xp) at (0, -1.75) {$x_{ip}$};
+    \node[font=\footnotesize\bfseries] (in_lbl) at (0, 3.55) {Inputs ($\bm{x}_i \in \mathbb{R}^p$)};
+
+    % Column 2: Layer 1 (Primitive Bank)
+    \node[opbox] (l1_clog) at (4.25, 2.15) {\textbf{$\sigma_{\text{clog}}(x_k) = \log\max(x_k,\varepsilon)$}\\ \scriptsize parameter-free canonical log};
+    \node[opbox] (l1_trig) at (4.25, 0.35) {\textbf{$\sigma_{\sin/\cos}(z),\;\sigma_{\text{sq}/\text{id}}(z)$}\\ \scriptsize trigonometric, polynomial \& affine};
+    \node[opbox] (l1_rest) at (4.25, -1.45) {\textbf{$\sigma_{\text{sqrt}}/\sigma_{\text{inv}}/\sigma_{\log}/\sigma_{\text{cb}}$}\\ \scriptsize regularized primitives};
+    \node[font=\footnotesize\bfseries] (l1_lbl) at (4.25, 3.55) {Layer $l = 1$ (Primitive Bank)};
+
+    % Column 3: Layer l >= 2 (Composition)
+    \node[opbox] (l2_exp)  at (9.95, 2.05) {\textbf{$\sigma_{\exp}:\;\prod_k x_k^{w_k}$}\\ \scriptsize fractional power laws ($a/b \in \mathbb{Q}$)};
+    \node[opbox] (l2_comp) at (9.95, 0.35) {\textbf{$\sigma_{\sin/\text{sq}}:\;\sin(\pi x_1 x_2),\;(x_3\!-\!0.5)^2$}\\ \scriptsize nonlinear depth composition};
+    \node[opbox] (l2_rout) at (9.95, -1.35) {\textbf{$\sigma_{\text{id}}$ (Affine Routing)}\\ \scriptsize shifted \& scaled linear combinations};
+    \node[font=\footnotesize\bfseries] (l2_lbl) at (9.95, 3.55) {Layers $l \ge 2$ (Composition)};
+
+    % Column 4: Readout Layer l=L
+    \node[opbox, fill=black!6, text width=4.85cm, minimum height=4.15cm] (out) at (15.55, 0.35) {%
+      \textbf{Distributional Readout}\\[3pt]
+      \footnotesize Layer $l = L$ ($n^{(L)} = Q$, $\Theta_r = h_r^{-1}(\hat{\eta}_r)$)\\[4pt]
+      $\hat{\eta}_r(\bm{x}_i) = \beta_{r0} + \sum_{m \in \mathcal{A}_r} \beta_{rm} f_m(\bm{x}_i)$\\[6pt]
+      \scriptsize\mbox{\textbf{Pure-LRT Phase~I} + \textbf{Single Slab} $\sigma_w$}\\
+      \scriptsize Unified Top-Down Laplace Pruning\\
+      \scriptsize Conditional MAP Farey Snap ($b \le 6$)\\
+      \scriptsize Student-$t_{\nu_r}$ Posterior \& PI Uncertainty};
+    \node[font=\footnotesize\bfseries] (out_lbl) at (15.55, 3.55) {Readout ($l = L$)};
+
+    % Direct Input-Skip Rail at Top
+    \node[skipbox, text width=9.0cm] (skiprail) at (7.45, 4.65)
+      {\textbf{Direct Input-Skip Connections:}\quad $\tilde{\bm{u}}_i^{(l-1)} = \big[\bm{u}_i^{(l-1)},\, \bm{x}_i\big]^\top \in \mathbb{R}^{n^{(l-1)} + p}$};
+
+    % Skip edges routed strictly in clear inter-column corridors
+    \draw[skippath] (x1.west) -- (-1.65, 2.35) |- (skiprail.west);
+    \draw[skippath] ([xshift=-0.40cm]skiprail.south) -- (7.05, 0.90) -- (l2_comp.160);
+    \draw[skippath] (skiprail.east) -| (12.55, 1.95) -- (out.140);
+
+    % Active MPM edges (solid thick)
+    \draw[act] (x1.east) -- (l1_clog.west);
+    \draw[act] (x2.east) -- (l1_clog.190);
+    \draw[act] (x3.east) -- (l1_trig.west);
+    \draw[act] (x1.east) -- (l1_trig.195);
+
+    \draw[act] (l1_clog.east) -- (l2_exp.west);
+    \draw[act] (l1_trig.east) -- (l2_comp.west);
+    \draw[act] (l1_trig.210) -- (l2_rout.165);
+
+    \draw[act] (l2_exp.east) -- (out.155);
+    \draw[act] (l2_comp.east) -- (out.west);
+    \draw[act] (l2_rout.east) -- (out.210);
+
+    % Pruned edges (dotted light gray)
+    \draw[pruned] (x3.east) -- (l1_clog.210);
+    \draw[pruned] (xp.east) -- (l1_rest.west);
+    \draw[pruned] (x2.east) -- (l1_rest.170);
+    \draw[pruned] (l1_rest.east) -- (l2_rout.205);
+    \draw[pruned] (l1_rest.east) -- (l2_comp.205);
+
+    % Bottom Legend Bar
+    \draw[rounded corners=2pt, draw=black!60, fill=black!2] (-1.65, -3.20) rectangle (18.00, -2.50);
+    \draw[act] (-0.65, -2.85) -- (0.20, -2.85);
+    \node[anchor=west, font=\footnotesize] at (0.30, -2.85) {Active MPM Path ($\hat{\gamma}_{jk}^{\text{path}(l)} = 1$)};
+    \draw[pruned] (6.05, -2.85) -- (6.90, -2.85);
+    \node[anchor=west, font=\footnotesize] at (7.00, -2.85) {Pruned Edge ($\hat{\gamma}_{jk}^{\text{path}(l)} = 0$)};
+    \draw[skippath] (11.75, -2.85) -- (12.60, -2.85);
+    \node[anchor=west, font=\footnotesize] at (12.70, -2.85) {Input-Skip Concatenation ($\bm{x}_i$)};
+  \end{tikzpicture}%
+  }
+  \caption{Neuro-Symbolic Input-Skip LBBNN architecture under pure-LRT single-prior inference. Raw covariates $\bm{x}_i \in \mathbb{R}^p$ enter Layer~1 and are concatenated directly via input-skip pathways to each subsequent hidden layer $\tilde{\bm{u}}_i^{(l-1)} = [\bm{u}_i^{(l-1)}, \bm{x}_i]^\top$. Hidden neurons host a heterogeneous library of domain-safe continuous primitives (including the logarithmic--exponential $\sigma_{\text{clog}} \to \sigma_{\exp}$ fractional power-law pathway). Thick solid lines denote surviving active paths in $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ feeding into the $Q$-dimensional distributional readout predictor $\hat{\bm{\eta}}(\bm{x}_i) \in \mathbb{R}^Q$, while faint dotted lines denote pruned connections.}
+  \label{fig:architecture}
+\end{figure}
+
+\subsection{Differentiable continuous symbolic operator library}
+\label{sec:methods:operators}
+
+Arbitrary compositions of elementary mathematical functions quickly encounter domain violations during stochastic gradient optimization whenever pre-activations $z_{ij}^{(l)}$ cross zero or diverge in magnitude. With no loss of generality, in what follows in this paper, we use a set of domain-safe, continuously differentiable operators $\mathcal{G}$ in which domain-restricted primitives are protected by a small stabilization constant $\varepsilon = 10^{-6}$ and a clamping operator: $\operatorname{clamp}(z, z_l, z_u) = z_l\cdot\mathrm{I}( z\leq z_l)+z\cdot\mathrm{I}( z_l\leq z\leq z_u)+z_u\cdot\mathrm{I}( z \geq z_u)$. Specifically, the domain-protected operators comprise the stabilized reciprocal $\sigma_{\text{inv}}(z) = z / (z^2 + \varepsilon)$, the stabilized square root $\sigma_{\text{sqrt}}(z) = \sqrt{|z| + \varepsilon}$, the magnitude logarithm $\sigma_{\log}(z) = \log(|z| + \varepsilon)$, and the logarithmic input gate $\sigma_{\text{clog}}(z) = \log(\max(z, \varepsilon))$, whereas the remaining smooth algebraic and transcendental primitives comprise the linear identity map $\sigma_{\text{id}}(z) = z$, polynomial powers $\sigma_{\text{sq}}(z) = \operatorname{clamp}(z^2, -10^6, 10^6)$ and $\sigma_{\text{cb}}(z) = \operatorname{clamp}(z^3, -10^4, 10^4)$, periodic primitives $\sigma_{\sin}(z) = \sin(z)$ and $\sigma_{\cos}(z) = \cos(z)$, and the bounded exponential $\sigma_{\exp}(z) = \exp(\operatorname{clamp}(z, -12, 12))$. Including hidden linear identity units $\sigma_{\text{id}}(z) = z$ alongside the architecture's direct input-skip connections is not redundant and plays a critical complementary role: whereas direct input skips route individual raw covariates $x_{ik}$ unaltered to deeper layers or directly to the linear readout, hidden $\sigma_{\text{id}}$ neurons construct intermediate affine combinations $z_{ij}^{(l)} = \sum_k \gamma_{jk}^{(l)} w_{jk}^{(l)} \tilde{u}_{ik}^{(l-1)} + b_j^{(l)}$ before feeding into downstream nonlinear operators. This allows the network to form shifted and scaled composite arguments (such as the centered quadratic $(x_{i3} - 0.5)^2$ or multi-covariate linear phases inside $\sin(\bm{w}^\top \bm{x}_i + b)$) without requiring dense incoming connections at every nonlinear unit.
+
+To discover exact multivariate monomials and fractional power laws of the form $f(\bm{x}_i) = c \prod_{k \in S} x_{ik}^{w_k}$ without resorting to discrete combinatorics over rational root primitives, we use a dedicated parameter-free logarithm neuron $\sigma_{\text{clog}}$. Structurally, $\sigma_{\text{clog}}$ forms a dedicated block pathway routing exclusively into downstream exponential $\sigma_{\exp}$ units via a deterministic architectural mask (blocking $\sigma_{\text{clog}}$ outputs from feeding non-exponential hidden units or the linear readout directly, while leaving $\sigma_{\log}$ available for general additive logarithmic effects). When a $\sigma_{\text{clog}}$ block of $d_{\text{clog}}^{(l-1)}$ units at layer $l - 1$ passes incoming features via $u_{ik}^{(l-1)} = \log(\max(\tilde{u}_{ik}^{(l-2)}, \varepsilon))$ ($d_{\text{clog}}^{(1)} = p$) into an exponential neuron $\sigma_{\exp}$ in a subsequent layer $l$, its post-activation evaluates to
+\begin{equation}
+\label{eq:clog_exp_pathway}
+u_{ir}^{(l)} = \exp\!\left(b_r^{(l)} + \sum_{k=1}^{d_{\text{clog}}^{(l-1)}} \gamma_{rk}^{(l)} w_{rk}^{(l)} \log\!\left(\tilde{u}_{ik}^{(l-2)}\right)\right) = e^{b_r^{(l)}} \prod_{k : \gamma_{rk}^{(l)} = 1} \left(\tilde{u}_{ik}^{(l-2)}\right)^{w_{rk}^{(l)}},
+\end{equation}
+where for $l = 2$ and $\tilde{u}_{ik}^{(0)} = x_{ik}$ this specializes to multivariate power laws $e^{b_r^{(2)}} \prod_{k : \gamma_{rk}^{(2)}=1} x_{ik}^{w_{rk}^{(2)}}$, and for deeper stacks ($l \ge 2$) the resulting monomial $u_{ir}^{(l)}$ can itself be transformed by layer $l+1$ operators such as $\sigma_{\sin}$ to synthesize trigonometric--product terms like $\sin(\pi x_{i1} x_{i2})$. Equation~\eqref{eq:clog_exp_pathway} provides a continuous differentiable generalization of classical Fractional Polynomials \citep{royston1994regression} and Bayesian Fractional Polynomials \citep{hubin2023fractional}. Whereas classical and MCMC-based fractional polynomials restrict exponents to a finite pre-selected grid $w \in \{-2, -1, -0.5, 0, 0.5, 1, 2, 3\}$ and require discrete combinatorial search to form multivariate products, the $\sigma_{\text{clog}} \to \sigma_{\exp}$ pathway treats the structural inclusion indicator $\gamma_{rk}^{(l)} \in \{0, 1\}$ as the variable selector for factor $\tilde{u}_{ik}^{(l-2)}$ while learning its continuous real exponent $w_{rk}^{(l)} \in \mathbb{R}$ smoothly.
+
+\subsection{Unified single-prior specification}
+\label{sec:methods:priors}
+
+In BGNLM \citep{hubin2021bgnlm}, the prior inclusion probability of a generated feature decreases exponentially with its operational complexity to enforce Occam's razor properties. We embed this principle directly into the network prior by assigning each operator $\sigma \in \mathcal{G}$ a user-configurable complexity cost $c(\sigma) \ge 0$ ordered by functional expressiveness and extrapolation risk. Throughout this paper, we set $c(\sigma_{\text{id}}) = 0.5$ for affine routing, $c(\sigma_{\text{clog}}) = c(\sigma_{\text{sq}}) = c(\sigma_{\text{cb}}) = 1.0$ for elementary polynomial and canonical log primitives, $c(\sigma_{\log}) = c(\sigma_{\exp}) = c(\sigma_{\sin}) = c(\sigma_{\cos}) = c(\sigma_{\text{sqrt}}) = 1.5$ for transcendental, oscillatory, and fractional-root operators, and $c(\sigma_{\text{inv}}) = 2.0$ for the potentially singular reciprocal primitive. Because these costs enter the prior log-odds through the global scaling weight $\beta_{\text{comp}}$, they encode a mild, domain-adaptable preference for simpler algebraic forms rather than hard structural constraints. Each binary indicator $\gamma_{jk}^{(l)} \sim \mathrm{Bernoulli}(\pi_{jk}^{(l)})$ is then assigned a layer- and neuron-specific prior inclusion probability $\pi_{jk}^{(l)}$ governed by
+\begin{equation}
+\label{eq:symbolic_prior}
+\pi_{jk}^{(l)} = \frac{1}{1 + \exp\!\left(\operatorname{logit}(1 - \pi_0) + \beta_{\text{depth}}(l - 1) + \beta_{\text{comp}}\,c(\sigma_j^{(l)})\right)},
+\end{equation}
+where $\pi_0 \in (0, 1)$ is the baseline inclusion probability, $\beta_{\text{depth}} \ge 0$ penalizes compositional depth, and $\beta_{\text{comp}} \ge 0$ penalizes specific operator complexity for respective neurons. For connections feeding into the linear readout layer $l = L$ directly from the input-skip block, $c(\sigma)$ is set to $0$, ensuring that direct linear main effects carry the highest prior inclusion probability, again similarly to BGNLM \citep{hubin2021bgnlm}.
+
+Conditional on $\gamma_{jk}^{(l)}$, every continuous synaptic weight $w_{jk}^{(l)}$ across all hidden and readout layers $l = 1, \dots, L$ follows a \textbf{single shared Gaussian spike-and-slab prior},
+\begin{equation}
+\label{eq:unified_slab}
+p\!\left(w_{jk}^{(l)} \mid \gamma_{jk}^{(l)}\right) = \gamma_{jk}^{(l)}\,\mathcal{N}\!\left(w_{jk}^{(l)};\, 0,\, \sigma_w^2\right) + \left(1 - \gamma_{jk}^{(l)}\right)\delta_0\!\left(w_{jk}^{(l)}\right), \qquad \sigma_w = 5.0,
+\end{equation}
+where $\delta_0$ denotes the Dirac point mass at zero. Crucially, unlike earlier heuristics requiring heterogeneous layer-dependent slab scales or separate diffuse post-training scales ($\sigma_{\text{post}} \ne \sigma_w$), both Phase~I variational learning and Phase~II Bayesian Laplace post-training share the \textbf{exact same slab scale} $\sigma_{\text{post}} = \sigma_w = 5.0$ and the exact same structural inclusion prior $\pi_{jk}^{(l)}$ in Equation~\eqref{eq:symbolic_prior}. A scale of $\sigma_w = 5.0$ covers physical exponents, trigonometric radian phases ($\pm\pi$), and moderate regression coefficients with negligible prior shrinkage while remaining coherent across model selection and Laplace marginal likelihood evaluation.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig1_priors_and_dynamics.pdf}
+  \caption{Mathematical priors, pure-LRT training dynamics, and matched Stage-I to Stage-II ablation across $10$ seeds under universal configuration \texttt{C0}. (a) Prior inclusion probability $\pi_{jk}^{(l)}$ versus operator complexity cost $c(\sigma)$ across layers $l \in \{1, 2, 3\}$ (Equation~\eqref{eq:symbolic_prior}). (b) Pure-LRT annealing and decoupled Adam learning-rate schedules across variational epochs ($0\%$ burn-in, linear KL ramp over the first $30\%$ of epochs, and final-$30\%$ cosine decay to $0.1\eta_{w0}$ for weights and $0.5\eta_{\lambda 0}$ for decoupled $2.5\times$ logits). (c) Exact symbolic recovery progression from Raw MPM through Fixed-Mask MAP, Unified Top-Down Laplace Pruning, and Conditional MAP Farey Snapping on Synthetic Kepler, 3D SINDy, and Friedman \#1.}
+  \label{fig:priors_dynamics}
+\end{figure}
+
+\subsection{Pure-LRT variational learning and unified Laplace post-training}
+\label{sec:methods:training}
+
+Inference in \texttt{Symbolic-LBBNN} formalizes the variational spike-and-slab framework of \citet{hubin2024sparse} into a two-phase Bayesian procedure designed specifically for low-variance structural exploration and zero-heuristic Laplace refinement.
+
+\paragraph{Phase I: Pure-LRT variational structural learning with logit preconditioning.}
+We place a mean-field spike-and-slab variational approximation $q_{\bm{\eta}}(\bm{W}, \bm{\Gamma}) = \prod_{l,j,k} q_{\bm{\eta}}(w_{jk}^{(l)}, \gamma_{jk}^{(l)})$ with $q_{\bm{\eta}}(\gamma_{jk}^{(l)}) = \mathrm{Bernoulli}(\alpha_{jk}^{(l)})$, $\alpha_{jk}^{(l)} = (1 + \exp(-\lambda_{jk}^{(l)}))^{-1}$, and $q_{\bm{\eta}}(w_{jk}^{(l)} \mid \gamma_{jk}^{(l)} = 1) = \mathcal{N}(\mu_{jk}^{(l)}, s_{jk}^{2(l)})$ where $s_{jk}^{(l)} = \log(1 + \exp(\rho_{jk}^{(l)}))$. On our continuous symbolic layers, we apply the \textbf{pure Local Reparameterization Trick (LRT)} \citep{kingma2015variational, skaaret2024flows} without Concrete indicator relaxation. Specifically, conditioning directly on Bernoulli inclusion probabilities $\alpha_{jk}^{(l)}$, each linear pre-activation $z_{ij}^{(l)}$ in Equations~\eqref{eq:layer_forward}--\eqref{eq:output_readout} has exact first two conditional moments across incoming features $\tilde{\bm{u}}_i^{(l-1)}$:
+\begin{equation}
+\label{eq:pure_lrt}
+\begin{aligned}
+\mu_{z,ij}^{(l)} &= b_j^{(l)} + \sum_{k=1}^{d_{\text{in}}^{(l)}} \alpha_{jk}^{(l)} \mu_{jk}^{(l)} \tilde{u}_{ik}^{(l-1)}, \\
+v_{z,ij}^{(l)} &= s_{b,j}^{2(l)} + \sum_{k=1}^{d_{\text{in}}^{(l)}} \Big[\alpha_{jk}^{(l)}\!\left(s_{jk}^{2(l)} + \big(1 - \alpha_{jk}^{(l)}\big)\mu_{jk}^{2(l)}\right)\Big]\!\left(\tilde{u}_{ik}^{(l-1)}\right)^2,
+\end{aligned}
+\end{equation}
+where $s_{b,j}^{(l)}$ denotes the variational standard deviation of the bias $b_j^{(l)}$ and $z_{ij}^{(l)} = \mu_{z,ij}^{(l)} + \sqrt{v_{z,ij}^{(l)} + \varepsilon}\,\xi_{ij}^{(l)}$ with shared neuron-level Gaussian draws $\xi_{ij}^{(l)} \sim \mathcal{N}(0, 1)$. Initializing $\rho_{\text{init}} = -3.5$ gives a tight initial standard deviation $s_0 \approx 0.030$, ensuring $s_{jk}^{2(l)} \ll \mu_{jk}^{2(l)}$ early in optimization so inclusion gradients primarily reflect signal-to-noise rather than prior variance mismatch. Phase~I minimizes the annealed negative Evidence Lower Bound (ELBO) averaged over $M_{\text{MC}} = 20$ Monte Carlo LRT draws per mini-batch over $T_1 = 600$ epochs:
+\begin{equation}
+\label{eq:annealed_elbo}
+\mathcal{L}_{\text{VI}}(\bm{\eta}; t) = -\sum_{i=1}^n \mathbb{E}_{q_{\bm{\eta}}(\bm{z}^{(1:L)})}\!\left[\log p(\bm{y}_i \mid \bm{x}_i, \bm{z}^{(1:L)})\right] + \beta_{\text{KL}}(t) \sum_{l=1}^L \sum_{j=1}^{n^{(l)}} \sum_{k=1}^{d_{\text{in}}^{(l)}} \mathrm{KL}\!\left(q(w_{jk}^{(l)}, \gamma_{jk}^{(l)}) \,\|\, p(w_{jk}^{(l)}, \gamma_{jk}^{(l)})\right),
+\end{equation}
+where $\mathrm{KL}(q \,\|\, p) = \mathrm{KL}_{\text{Bern}}(\alpha_{jk}^{(l)} \,\|\, \pi_{jk}^{(l)}) + \alpha_{jk}^{(l)} \mathrm{KL}(\mathcal{N}(\mu_{jk}^{(l)}, s_{jk}^{2(l)}) \,\|\, \mathcal{N}(0, \sigma_w^2))$.
+
+Two optimization refinements make pure LRT numerically reliable across heterogeneous layers without requiring delayed KL burn-in (\texttt{burnin\_frac} $= 0.0$):
+\begin{enumerate}
+  \item \textbf{Immediate linear KL warmup:} $\beta_{\text{KL}}(t) = \min(1,\, t / T_{\text{warmup}})$ rises linearly from epoch $1$ across $T_{\text{warmup}} = \lfloor 0.30\, T_1 \rfloor$ epochs, exposing redundant connections to complexity penalties early before duplicate skip/neuron co-adaptations ossify.
+  \item \textbf{Decoupled Adam logit preconditioning:} Because $\partial \alpha_{jk}^{(l)} / \partial \lambda_{jk}^{(l)} = \alpha_{jk}^{(l)}(1 - \alpha_{jk}^{(l)})$ vanishes as $\alpha \to \{0, 1\}$, we partition $\bm{\eta}$ into weight parameters $(\mu, \rho)$ with base learning rate $\eta_{w0} = 0.02$ and structural logits $\lambda$ with multiplied learning rate $\eta_{\lambda 0} = 2.5\,\eta_{w0}$. During the final $30\%$ of epochs ($t > 0.70\,T_1$), cosine annealing decays weight steps down to $0.1\,\eta_{w0}$ while decaying logits gently to $0.5\,\eta_{\lambda 0}$, allowing ghost connections with near-zero weights ($\hat{w} \approx 0$) to cross below $\alpha = 0.5$.
+\end{enumerate}
+Upon finishing Phase~I, thresholding $\hat{\gamma}_{jk}^{\text{path}(l)} = \mathbb{I}(\alpha_{jk}^{\text{path}(l)} > 0.5)$ backward from layer $L$ to layer $1$ extracts the active-path Median Probability Model $\mathcal{M}_{\text{MPM}}$ \citep{hubin2024sparse, skaaret2024input}.
+
+\paragraph{Phase II: Unified top-down Laplace pruning and conditional MAP Farey snapping.}
+Although pure LRT suppresses stochastic gate hedging relative to Concrete relaxation, overlapping skip and multi-layer pathways can still survive the $\alpha > 0.5$ threshold and undergo mild variational attenuation. In Phase~II, strictly inside candidate subnetworks $\mathcal{M} \subseteq \mathcal{M}_{\text{MPM}}$ (enforcing the strict nesting invariant $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ on every run), we disable variational sampling and optimize the active continuous parameters $\bm{\theta}_{\mathcal{M}}$ under the exact same slab prior $\mathcal{N}(\bm{0}, \sigma_w^2 \bm{I})$ and Jeffreys noise prior $p(\sigma_{\epsilon,r}^2) \propto 1/\sigma_{\epsilon,r}^2$, yielding conditional MAP estimates $\hat{\bm{\theta}}_{\text{MAP}}$ and the Laplace posterior approximation
+\begin{equation}
+\label{eq:laplace_post}
+p(\bm{\theta}_{\mathcal{M}} \mid \mathcal{D}, \mathcal{M}) \approx \mathcal{N}\!\left(\hat{\bm{\theta}}_{\text{MAP}},\, \bm{H}_{\mathcal{M}}^{-1}\right), \qquad \bm{H}_{\mathcal{M}} = -\nabla^2_{\bm{\theta}_{\mathcal{M}}} \log p(\bm{\theta}_{\mathcal{M}} \mid \mathcal{D}, \mathcal{M})\Big|_{\bm{\theta}_{\mathcal{M}} = \hat{\bm{\theta}}_{\text{MAP}}}.
+\end{equation}
+Conditional on the active MPM basis matrix $\bm{\Phi}_r$ for output $r \in \{1, \dots, Q\}$, the conjugate readout posterior is
+\begin{equation}
+\label{eq:nig_readout}
+\bm{\Lambda}_r = \bm{\Phi}_r^\top \bm{\Phi}_r + \frac{\hat{\sigma}_{\epsilon,r}^2}{\sigma_w^2}\bm{I}, \qquad \hat{\bm{\beta}}_r = \bm{\Lambda}_r^{-1}\bm{\Phi}_r^\top \bm{y}_{\cdot r}, \qquad \hat{\sigma}_{\epsilon,r}^2 = \frac{1}{\nu_r}\|\bm{y}_{\cdot r} - \bm{\Phi}_r\hat{\bm{\beta}}_r\|_2^2,
+\end{equation}
+with $\nu_r = n - |\mathcal{A}_r| - 1$ degrees of freedom, covariance $\bm{V}_r = \hat{\sigma}_{\epsilon,r}^2 \bm{\Lambda}_r^{-1}$, and Student-$t_{\nu_r}$ marginal coefficient intervals $\hat{\beta}_{r,k} \pm t_{\nu_r, 1-\alpha/2}\sqrt{(\bm{V}_r)_{kk}}$ as well as held-out predictive intervals $\hat{y}_r^* \pm t_{\nu_r, 1-\alpha/2}\sqrt{\hat{\sigma}_{\epsilon,r}^2 + \bm{\phi}_r(\bm{x}^*)^\top \bm{V}_r \bm{\phi}_r(\bm{x}^*)}$ \citep{gelman2013bayesian}. Integrating out $(\bm{\theta}_{\mathcal{M}}, \{\sigma_{\epsilon,r}^2\})$ via the Laplace approximation \citep{schwarz1978estimating, kass1995bayes} gives the unified submodel log posterior score:
+\begin{equation}
+\label{eq:laplace_score}
+\mathcal{S}(\mathcal{M}) = -\frac{1}{2}\left[\sum_{r=1}^q n\log\!\left(\widehat{\mathrm{MSE}}_{r,\mathcal{M}} + \varepsilon_\sigma\right) + k_{\text{eff}}(\mathcal{M})\log(n)\right] + \sum_{\hat{\gamma}_{jk}^{(l)} = 1} \log\frac{\pi_{jk}^{(l)}}{1 - \pi_{jk}^{(l)}},
+\end{equation}
+where $k_{\text{eff}}(\mathcal{M})$ counts active continuous degrees of freedom (excluding parameter-free $\sigma_{\text{clog}}$ connections and rational-locked constants).
+
+We maximize $\mathcal{S}(\mathcal{M})$ through two sequential Stage-II operations:
+\begin{enumerate}
+  \item \textbf{Unified top-down Laplace pruning:} Starting at readout layer $l = L$, we greedily test removing individual readout features (and retaining single active hidden basis units alone to resolve co-adaptation with direct skip inputs), refitting surviving parameters, propagating resulting dead paths backward, and pruning internal edges and hidden biases from layer $L-1$ down to layer $1$ whenever $\mathcal{S}(\mathcal{M}') > \mathcal{S}(\mathcal{M})$.
+  \item \textbf{Bottom-up conditional MAP Farey snapping:} Across every hidden layer $l = 1, \dots, L-1$, we test irreducible Farey rationals $a/b \in \mathbb{Q}$ ($b \le q_{\max} = 6$, $|\hat{w} - c| < \delta_{\text{rat}} = 0.08$) and rational $\pi$-multiples on periodic units, plus simultaneous \textbf{neuron-joint} rational exponent vectors $H_0^{(r)}: \bm{w}_r = \bm{q}_r$ (reducing continuous df by $m_r = |\bm{w}_r|$ rather than $1$). Crucially, rather than holding sibling parameters frozen, each candidate lock $H_0$ jointly relaxes all surviving unlocked weights via $20$ L-BFGS steps and updates Equation~\eqref{eq:nig_readout} before scoring Equation~\eqref{eq:laplace_score}, breaking collinear scaling ridges between hidden exponents and affine readout weights. Whenever $\mathcal{S}(\mathcal{M}_{H_0}) > \mathcal{S}(\mathcal{M}_{H_1})$, the rational lock is accepted ($k_{\text{eff}}$ decreases by $m$, attributing $0$ continuous df to locked constants) over up to $4$ inner passes.
+\end{enumerate}
+Multi-start runs ($n_{\text{restarts}} = 3$) are ranked strictly by the training Stage-II Laplace score $\mathcal{S}(\mathcal{M}_c)$ (\texttt{select\_by = \textquotedblleft stage2\_laplace\textquotedblright}) without test-set inspection. Algorithm~\ref{alg:symbolic_lbbnn} summarizes the complete procedure.
+
+\begin{algorithm}[t!]
+\caption{Two-Phase Pure-LRT Inference for \texttt{Symbolic-LBBNN}}
+\label{alg:symbolic_lbbnn}
+\begin{algorithmic}[1]
+\Require Dataset $\mathcal{D} = \{(\bm{x}_i, \bm{y}_i)\}_{i=1}^n$; operator bank $\{\bm{\sigma}^{(l)}\}_{l=1}^{L-1}$; shared slab $\sigma_w$; restarts $n_{\text{restarts}}$.
+\For{restart $c = 1, \dots, n_{\text{restarts}}$}
+  \Statex \vspace{2pt}\textit{Phase I: Pure-LRT variational structural learning}
+  \For{epoch $t = 1, \dots, T_1$}
+    \State Update linear KL ramp $\beta_{\text{KL}}(t)$ and decoupled cosine learning rates $(\eta_w(t), \eta_\lambda(t))$.
+    \State Sample pre-activations $\bm{z}^{(1:L)}$ via LRT moments ($\alpha, \mu, s$); $M_{\text{MC}} = 20$ draws. \Comment{Eq.~\eqref{eq:pure_lrt}}
+    \State Update $\bm{\eta} = \{\bm{\mu}, \bm{\rho}, \bm{\lambda}\}$ via Adam on annealed ELBO $\mathcal{L}_{\text{VI}}(\bm{\eta}; t)$. \Comment{Eq.~\eqref{eq:annealed_elbo}}
+  \EndFor
+  \Statex \vspace{2pt}\textit{Phase II: Unified Laplace pruning and conditional MAP Farey snapping}
+  \State Extract active-path MPM graph $\mathcal{M}_{\text{MPM}}$ via $\mathbb{I}(\alpha^{\text{path}} > 0.5)$.
+  \State Prune top-down from $l = L$ to $1$ within $\mathcal{M}_{\text{MPM}}$ maximizing $\mathcal{S}(\mathcal{M})$. \Comment{Eq.~\eqref{eq:laplace_score}}
+  \State Snap weights and neuron vectors bottom-up across $l = 1 \dots L-1$ via conditional MAP + ridge update; compute Student-$t_{\nu_r}$ posteriors. \Comment{Eqs.~\eqref{eq:laplace_post}--\eqref{eq:nig_readout}}
+\EndFor
+\State Select $\mathcal{M}^* = \arg\max_{c}\,\mathcal{S}(\mathcal{M}_c)$ strictly on training data (asserting $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$).
+\Ensure Closed-form equations $\{\hat{\eta}_r(\bm{x})\}_{r=1}^Q$, MAP weights $\hat{\bm{\theta}}_{\text{MAP}}$, and Student-$t_{\nu_r}$ intervals.
+\end{algorithmic}
+\end{algorithm}
+
+\section{Simulation Studies and Empirical Applications}
+\label{sec:experiments}
+
+We evaluate \texttt{Symbolic-LBBNN} across four continuous benchmark studies designed to test exact rational physical law discovery under synthetic and observational noise, mixed trigonometric--polynomial compositions, and multivariate 3D dynamical system identification. Crucially, all 400 primary Monte Carlo replications---$M = 100$ independent matched seeds per benchmark---use \textbf{one identical universal hyperparameter configuration (\texttt{C0})} with zero per-benchmark tuning and zero per-operator heuristics: pure LRT (\texttt{use\_concrete = FALSE}), initial dispersion $\rho_{\text{init}} = -3.5$, shared slab $\sigma_w = \sigma_{\text{post}} = 5.0$ across every layer, Jeffreys profile variance (\texttt{var\_mode = "jeffreys\_profile"}), $T_1 = 600$ Stage-I epochs (\texttt{batch\_size} $= 128$, $\eta_{w0} = 0.02$ cosine, $\lambda_{\text{lr\_mult}} = 2.5$, immediate linear KL ramp with \texttt{burnin\_frac} $= 0.0$ and \texttt{kl\_warmup\_frac} $= 0.30$), $M_{\text{MC}} = 20$ ELBO draws, $n_{\text{restarts}} = 3$ selected strictly on training $\mathcal{S}(\mathcal{M}_c)$, \texttt{debias\_epochs} $= 150$, \texttt{post\_mode = "unified\_laplace\_prune"}, and bottom-up conditional MAP Farey snapping ($\delta_{\text{rat}} = 0.08$, $q_{\max} = 6$, \texttt{lbfgs\_steps} $= 20$, $4$ inner passes). Across every single run ($400/400$ primary plus $160/160$ matched ablation fits), strict MPM nesting ($\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$) was verified programmatically. Computations ran via crash-resilient wave-isolated parallel PSOCK clusters (single thread per worker), and baselines ran on the exact same $M = 100$ train/test data splits per task using the reproducible repository suite \citep{skaaret2026lbbnn, hubin2026symbolicrepo}.
+
+\subsection{Statistical evaluation model}
+\label{sec:exp:glmm}
+
+Because our benchmark evaluation spans multiple performance metrics with distinct mathematical supports and boundary constraints across $M = 100$ matched random seeds, we analyze all method comparisons using an exponential-family generalized linear mixed-effects model (GLMM) framework fitted via \texttt{glmmTMB} \citep{brooks2017glmmtmb, hubin2026symbolicrepo}. For each benchmark and metric, let $Y_{sm}$ denote the observed performance of method $m$ on Monte Carlo replication $s \in \{1, \dots, M\}$. We pair competing algorithms on each shared data realization through a seed-level random intercept $b_s^{(\text{seed})} \sim \mathcal{N}(0, \sigma_{\text{seed}}^2)$ with \texttt{Symbolic-LBBNN} set as the reference level ($\beta_0$):
+\begin{equation}
+\label{eq:glmm_general}
+g\!\left(\mathbb{E}[Y_{sm} \mid b_s^{(\text{seed})}]\right) = \beta_0 + \beta_m^{(\text{method})} + b_s^{(\text{seed})}, \qquad b_s^{(\text{seed})} \sim \mathcal{N}(0, \sigma_{\text{seed}}^2).
+\end{equation}
+The conditional distribution and canonical link function $g(\cdot)$ in Equation~\eqref{eq:glmm_general} are determined directly by the mathematical boundary structure of each response variable:
+\begin{enumerate}
+  \item \textbf{Strictly positive continuous errors on $(0, \infty)$ (\texttt{Test RMSE} and $L_1$ exponent error):} Modeled via a Gamma GLMM with log link, $Y_{sm} \mid b_s^{(\text{seed})} \sim \mathrm{Gamma}(\mu_{sm}, \phi_m)$ with method-specific log-dispersion (and $10^{-8}$ floor for exact zero $L_1$ exponent errors prior to log-Gamma fitting), so $\exp(\beta_0)$ represents the baseline geometric mean of \texttt{Symbolic-LBBNN} and $\exp(\beta_m)$ quantifies the exact multiplicative error ratio relative to \texttt{Symbolic-LBBNN}.
+  \item \textbf{Out-of-sample coefficient of determination on $(0, 1)$ (\texttt{Test $R^2$}):} Modeled via a Beta GLMM with logit link and method-specific precision, $Y_{sm} \mid b_s^{(\text{seed})} \sim \mathrm{Beta}(\mu_{sm}\phi_m, (1 - \mu_{sm})\phi_m)$. Whereas descriptive summary tables report true un-clamped out-of-sample $R_{sm}^2 = 1 - \mathrm{SSE}_{\text{test}} / \mathrm{SST}_{\text{test}}$, the Beta GLMM clamps only exact $[0, 1]$ boundary observations via $Y_{sm} = \min(\max(R_{sm}^2, 10^{-6}), 1 - 10^{-6}) \in (0, 1)$ so interior observations retain their exact empirical variance ratios without Smithson--Verkuilen distortion. Here, a negative log-odds contrast $\Delta\hat{\eta}_m < 0$ ($\mathrm{OR}_{R^2} = \exp(\Delta\hat{\eta}_m) < 1$) indicates lower explained-variance odds than \texttt{Symbolic-LBBNN}. This Beta GLMM serves as the standardized predictive contrast reported in the final column of Tables~\ref{tab:kepler_syn}--\ref{tab:sindy_3d}, while full Gamma GLMM RMSE regression tables appear in Appendix~\ref{app:glmm_full}.
+  \item \textbf{Binary indicators in $\{0, 1\}$ and bounded proportions in $[0, 1]$ (\texttt{Support Rec}, \texttt{Exact Law}, \texttt{Exact System}, \texttt{TPR}, and \texttt{FPR}):} Modeled via a Binomial GLMM with logit link under weakly informative priors $\eta_m \sim \mathcal{N}(0, 2.5^2)$ in \texttt{glmmTMB} to regularize boundary $0\%$ and $100\%$ recovery rates, yielding finite log-odds contrasts and Wald $p$-values.
+  \item \textbf{Strictly positive discrete counts on $\{1, 2, \dots\}$ (\texttt{Active Terms}):} Modeled on the log scale via a Negative Binomial GLMM to accommodate overdispersed integer counts across methods.
+\end{enumerate}
+
+\subsection{Synthetic Kepler law discovery}
+\label{sec:exp:kepler_syn}
+
+\subsubsection{Experimental design and baselines}
+In our first benchmark, we evaluate exact symbolic discovery of Kepler's third law of planetary motion in the presence of $p - 2 = 8$ continuous noise covariates \citep{hubin2021bgnlm}. For each seed $s \in \{1, \dots, M\}$, we generate $n = 400$ training and $n_{\text{test}} = 200$ test observations with $X_{ik} \sim \mathrm{Uniform}(0.5, 2.5)$ for $i = 1, \dots, n$ and $k = 1, \dots, 10$, where $x_{i1} = M_{*,i}$ denotes host stellar mass, $x_{i2} = T_i$ denotes orbital period, and the semi-major axis $y_i = a_i$ follows
+\begin{equation}
+\label{eq:dgp_kepler}
+a_i = c_G\,M_{*,i}^{1/3} T_i^{2/3} + \varepsilon_i, \qquad c_G = 1.0000, \qquad \varepsilon_i \sim \mathcal{N}(0, 0.005^2).
+\end{equation}
+We employ a two-hidden-layer Input-Skip \texttt{Symbolic-LBBNN} with sizes $(10, 16, 12, 1)$, where Layer $1$ contains $10$ parameter-free $\sigma_{\text{clog}}$ neurons alongside $4$ identity and $2$ sine neurons, and Layer $2$ contains $6$ exponential $\sigma_{\exp}$ neurons, $4$ identity neurons, and $2$ quadratic neurons ($\pi_0 = 0.25$, $\beta_{\text{depth}} = 0.4$, $\beta_{\text{comp}} = 0.3$) trained under universal configuration \texttt{C0}. We compare \texttt{Symbolic-LBBNN} strictly on the untransformed response $y_i$ against eight baselines: \texttt{FBMS-BGNLM} (\texttt{gmjmcmc.parallel}, $R_{\text{chains}}=40, P_{\text{pop}}=30$, with fractional polynomial and cube-root transforms $\texttt{troot}, \texttt{p0}, \texttt{p2}, \texttt{p3}, \texttt{p05}, \texttt{pm1}, \texttt{pm05}$ under its top-performing \texttt{ZS-null} prior, using MPM features for structural evaluation and native BMA predictions for test RMSE/$R^2$); evolutionary Pareto symbolic regression with PySR knee selection (\texttt{SR-PySR}; \citealp{cranmer2023interpretable}); nonlinear least-squares symbolic regression with minimum description length selection (\texttt{SR-Operon}; \citealp{burlacu2020operon}); degree-2 Multivariate Adaptive Regression Splines (\texttt{MARS}; \citealp{friedman1991multivariate}); penalized thin-plate spline Generalized Additive Models (\texttt{GAM}; \citealp{wood2017generalized}); cross-validated linear \texttt{Lasso} on $y \sim \bm{X}$ (\citealp{friedman2010regularization}; oracle log-response \texttt{Log-Lasso} is deferred to Appendix~\ref{app:log_lasso} for reference only); \texttt{RandomForest} \citep{wright2017ranger}; and a standard piecewise-linear \texttt{ReLU-LBBNN}.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig2_kepler_3stage.pdf}
+  \caption{Kepler's Third Law recovery across $M = 100$ Monte Carlo replications on synthetic data ($p = 10$) and the NASA Exoplanet Archive ($p = 8$, $n = 939$) under universal pure-LRT configuration \texttt{C0}. (a) Progression of the full-vector $L_1$ exponent error $\|\hat{\bm{w}} - \bm{w}^*\|_1$ (relative to $w_{M_*}^* = 1/3$, $w_T^* = 2/3$, and $0$ for confounders on the dominant active monomial) across Stage~I raw MPM ($n = 10$ matched seeds), Stage~II unified pruned MAP, and Stage~II conditional MAP Farey snapping, showing group means $\pm 95\%$ confidence intervals. (b) Held-out test RMSE comparing \texttt{Symbolic-LBBNN} against \texttt{ReLU-LBBNN} ($21.1\times$ and $147.9\times$ arithmetic mean reductions). (c) Distribution of active MPM edges on the NASA Exoplanet Archive.}
+  \label{fig:kepler_3stage}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +6.419$, $\hat{\sigma}_{\text{seed}} = 0.144$) on Benchmark 1 (Synthetic Kepler's Third Law, $p = 10$, $\sigma = 0.005$) across $M = 100$ matched seeds. Support Rec denotes exact recovery of $\{M_*, T\}$ with zero noise covariates; Exact Law requires both exact support and $L_1$ exponent error $< 10^{-3}$; Active Terms counts simplified additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $1.96\,(0.40)$ active MPM synaptic edges; \texttt{SR-Operon} emits non-monomial expression trees without a single comparable power-law exponent vector). Superscripts on \texttt{Exact Law} (Binomial GLMM) and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\label{tab:kepler_syn}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Method & Support Rec & Exact Law & Exponent Error & Var FPR & Active Terms & Test RMSE & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} (Ref) & 1.000 (0.000) & 0.990 (0.100) & 0.0000 (0.0001) & 0.000 (0.000) & 1.00 (0.00) & 0.0050 (0.0003) & 0.9999 (0.0000) & Ref ($\hat{\eta}_0 = +6.419$) \\
+\texttt{FBMS-BGNLM} (Parallel, \texttt{ZS-null}) & 1.000 (0.000) & $1.000\,(0.000)^{\text{ns}}$ & 0.0000 (0.0000) & 0.000 (0.000) & 1.00 (0.00) & $0.0050\,(0.0003)^{***}$ & 0.9999 (0.0000) & $-0.001$ [$-0.267, +0.265$] ($0.999$, $p = .995^{\text{ns}}$) \\
+\texttt{SR-PySR} (Pareto Knee) & 1.000 (0.000) & $0.860\,(0.349)^{**}$ & 0.0013 (0.0037) & 0.000 (0.000) & 1.00 (0.00) & $0.0051\,(0.0005)^{***}$ & 0.9999 (0.0000) & $-0.012$ [$-0.278, +0.254$] ($0.988$, $p = .928^{\text{ns}}$) \\
+\texttt{MARS} (Degree 2) & 1.000 (0.000) & $0.000\,(0.000)^{***}$ & --- & 0.000 (0.000) & 8.43 (0.74) & $0.0131\,(0.0027)^{***}$ & 0.9991 (0.0004) & $-0.602$ [$-0.861, -0.343$] ($0.548$, $p < .001^{***}$) \\
+\texttt{SR-Operon} (LM + MDL) & 0.900 (0.302) & $0.000\,(0.000)^{***}$ & --- & 0.016 (0.052) & 4.09 (2.28) & $0.0194\,(0.0135)^{***}$ & 0.9971 (0.0037) & $-0.742$ [$-0.999, -0.485$] ($0.476$, $p < .001^{***}$) \\
+\texttt{GAM} (Penalized Splines) & 0.080 (0.273) & $0.000\,(0.000)^{***}$ & --- & 0.241 (0.150) & 9.54 (1.23) & $0.0555\,(0.0032)^{***}$ & 0.9840 (0.0017) & $-2.444$ [$-2.672, -2.217$] ($0.087$, $p < .001^{***}$) \\
+\texttt{Lasso} (Fixed-$y$, $\lambda_{\text{1se}}$) & 0.980 (0.141) & $0.000\,(0.000)^{***}$ & --- & 0.002 (0.018) & 2.02 (0.14) & $0.0686\,(0.0042)^{***}$ & 0.9754 (0.0038) & $-2.823$ [$-3.047, -2.600$] ($0.059$, $p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} & 0.920 (0.273) & $0.000\,(0.000)^{***}$ & --- & 0.000 (0.000) & --- & $0.1054\,(0.0444)^{***}$ & 0.9321 (0.0687) & $-3.602$ [$-3.829, -3.374$] ($0.027$, $p < .001^{***}$) \\
+\texttt{RandomForest} & 1.000 (0.000) & $0.000\,(0.000)^{***}$ & --- & 0.000 (0.000) & --- & $0.1104\,(0.0088)^{***}$ & 0.9368 (0.0074) & $-3.742$ [$-3.959, -3.525$] ($0.024$, $p < .001^{***}$) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsubsection{Results}
+Figure~\ref{fig:kepler_3stage}(a) and Table~\ref{tab:kepler_syn} illustrate why unified top-down Laplace pruning and conditional MAP Farey snapping act as a precision multiplier atop pure-LRT structural learning. Across all $M = 100$ seeds, \texttt{Symbolic-LBBNN} achieves $100\%$ exact structural support recovery of $\{M_*, T\}$ with zero false positives ($\mathrm{FPR} = 0.000$), pruning $13.83$ raw MPM edges down to $5.00 \pm 0.00$ active edges and $1.00 \pm 0.00$ simplified additive terms in every replication. Prior to rational snapping, unified top-down Laplace pruning already concentrates the active monomial onto $\{M_*, T\}$ with mean $L_1$ exponent error $0.00281$ (median $0.00218$, $22\%$ exact at $10^{-3}$). Conditional MAP Farey snapping---particularly testing the joint neuron-exponent hypothesis $(w_{M_*}, w_T) = (1/3, 2/3)$ alongside joint readout optimization to traverse the collinear scaling ridge---raises exact rational law recovery from $22.0\%$ to \textbf{$99.0\%$} ($99/100$, $95\%$ Wilson CI $[94.6\%, 99.8\%]$), yielding $\hat{w}_{M_*} = 0.3333 \pm 0.0000$ and $\hat{w}_T = 0.6667 \pm 0.0001$, compressing mean $L_1$ exponent error to \textbf{$0.00001 \pm 0.00010$} (median $2.98 \times 10^{-8}$, machine precision), and matching the oracle test RMSE of $0.0050 \pm 0.0003$ (median $0.0050$, $R^2 = 0.9999$).
+
+In Table~\ref{tab:kepler_syn} ($M = 100$ matched seeds), \texttt{Symbolic-LBBNN} significantly outperforms \texttt{SR-PySR} on Binomial exact rational law discovery ($99.0\%$ vs.\ $86.0\%$, $p = .004^{**}$ in Appendix~\ref{app:glmm_full}, Table~\ref{tab:glmm_app_kepler}) and Gamma test RMSE ($1.028\times$, $p < .001$) while matching its Beta $R^2$ log-odds ($p = .928^{\text{ns}}$). Compared against \texttt{MARS}, \texttt{SR-Operon}, \texttt{GAM}, fixed-$y$ \texttt{Lasso}, \texttt{ReLU-LBBNN}, and \texttt{RandomForest}, \texttt{Symbolic-LBBNN} achieves decisively higher out-of-sample $R^2$ log-odds ($\Delta\hat{\eta} = -0.602$ to $-3.742$, $p < .001$) and $2.62\times$ to $22.13\times$ lower Gamma test RMSE (Table~\ref{tab:glmm_app_kepler}). Parallel \texttt{FBMS-BGNLM} equipped with the explicit cube-root primitive \texttt{troot}, $40$ parallel chains, and the \texttt{ZS-null} prior recovers $\mathrm{troot}(M_* T^2)$ in $100\%$ of seeds ($p = .549^{\text{ns}}$ vs.\ $99\%$ for \texttt{Symbolic-LBBNN}; Beta $R^2$ $p = .995^{\text{ns}}$; Gamma RMSE differs by a negligible $0.2\%$ at $0.0050$ vs.\ $0.0050$ owing to near-zero paired variance). Crucially, unlike \texttt{FBMS-BGNLM}, \texttt{Symbolic-LBBNN} discovers arbitrary continuous exponents without pre-specifying \texttt{troot} and exhibits no sensitivity collapse under mismatched $g$-priors (Appendix~\ref{app:fbms_priors}).
+
+\subsection{Empirical exoplanet discovery on the NASA archive}
+\label{sec:exp:kepler_real}
+
+\subsubsection{Experimental design and baselines}
+To test whether pure-LRT \texttt{Symbolic-LBBNN} can rediscover Kepler's third law from noisy, collinear observational measurements spanning four orders of magnitude, we analyze the NASA Exoplanet Archive dataset bundled in \texttt{FBMS} and \texttt{LBBNN} \citep{hubin2021bgnlm, skaaret2026lbbnn}. After filtering for complete positive physical records and normalizing orbital period from days to Earth years ($T_i = \text{period}_i/365.25$), the dataset comprises $n_{\text{total}} = 939$ confirmed exoplanets ($i = 1, \dots, 939$) characterized by $p = 8$ astrophysical covariates: host star mass $M_*$ (Solar masses $M_\odot$), orbital period $T$ (Earth years), planetary mass $M_p$, planetary radius $R_p$, orbital eccentricity $e$, host star radius $R_*$, stellar metallicity $Z_{\text{metal}}$, and normalized effective stellar temperature $T_{\text{eff}}$. For each Monte Carlo replication $s \in \{1, \dots, M\}$, we partition the $939$ exoplanets into a $75\%$ training fold ($n = 704$) and a $25\%$ held-out evaluation fold ($n_{\text{test}} = 235$) via uniform random subsampling without replacement (\texttt{set.seed(s)}). Across all $100$ splits, we evaluate the \textbf{exact same universal configuration \texttt{C0}} and baseline suite as in Section~\ref{sec:exp:kepler_syn}, with \texttt{FBMS-BGNLM} configured using the JCS Example~1.4 exoplanet protocol \citep{frommlet2025fbms} (\texttt{gmjmcmc.parallel}, $R_{\text{chains}}=40, P_{\text{pop}}=30$, transform basis $\texttt{sigmoid}, \texttt{sin\_deg}, \texttt{exp\_dbl}, \texttt{p0}, \texttt{troot}, \texttt{to3}$, MPM feature extraction, native BMA test prediction, and default Zellner $g$-prior $g = \min(p^2, n)$).
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig3_exoplanet_discovery.pdf}
+  \caption{Empirical discovery of Kepler's Third Law on the NASA Exoplanet Archive ($n = 939$, $p = 8$) under universal configuration \texttt{C0}. (a) Stratified display of observed semi-major axis $a$ (AU) versus normalized orbital period $T$ (Earth years) on logarithmic axes across stellar mass tiers ($M_* < 0.7\,M_\odot$, $0.7 \le M_* \le 1.3\,M_\odot$, and $M_* > 1.3\,M_\odot$), overlaid with Kepler's law contours ($0.3, 1.0, 2.0\,M_\odot$) and annotated performance ($\mathrm{RMSE} = 0.0187\,\text{AU}$, $66\%$ strict zero-confounder recovery, $97.2\%$ Student-$t_{\nu_r}$ 95\% PI coverage). (b) MPM active-path selection frequency across all $8$ candidate astrophysical covariates over $M = 100$ splits (point estimates and exact $95\%$ Clopper--Pearson confidence intervals).}
+  \label{fig:exoplanet_real}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against universal \texttt{Symbolic-LBBNN} (\texttt{C0}, Ref $\hat{\eta}_0 = +10.101$, $\hat{\sigma}_{\text{seed}} < 0.001$) on Benchmark 2 (NASA Exoplanet Archive, $n = 939$, $p = 8$) across $M = 100$ matched train/test splits. Exact Law requires exact zero-confounder $\{M_*, T\}$ support and $L_1$ exponent error $< 10^{-2}$ against theoretical exponents $1/3$ and $2/3$; Active Terms counts simplified additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $33.39\,(11.93)$ active MPM synaptic edges; \texttt{SR-Operon} and \texttt{SR-PySR} omit $L_1$ exponent vector extraction when non-monomial trees or non-power identities are emitted). Superscripts on \texttt{Support Rec} (Binomial GLMM) and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\label{tab:kepler_real}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Method & Support Rec & Exact Law & Exponent Error & Var FPR & Active Terms & Test RMSE (AU) & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} (Ref)$^{\dagger}$ & 0.670 (0.473) & 0.660 (0.476) & 0.0426 (0.0761) & 0.068 (0.106) & 1.49 (0.85) & 0.0187 (0.0071) & 1.0000 (0.0000) & Ref ($\hat{\eta}_0 = +10.101$) \\
+\texttt{SR-PySR} (Pareto Knee) & $0.990\,(0.100)^{***}$ & 0.830 (0.378) & --- & 0.002 (0.017) & 1.05 (0.33) & $0.0253\,(0.0261)^{***}$ & 0.9999 (0.0004) & $-1.142$ [$-1.462, -0.822$] ($0.319$, $p < .001^{***}$) \\
+\texttt{FBMS-BGNLM} (Parallel, $g$-prior) & $0.880\,(0.327)^{***}$ & 0.620 (0.488) & 0.2133 (0.4198) & 0.013 (0.045) & 1.54 (0.77) & $0.0610\,(0.0829)^{***}$ & 0.9994 (0.0013) & $-2.674$ [$-3.034, -2.315$] ($0.069$, $p < .001^{***}$) \\
+\texttt{SR-Operon} (LM + MDL) & $0.280\,(0.451)^{***}$ & 0.000 (0.000) & --- & 0.152 (0.130) & 3.95 (2.32) & $0.4067\,(0.9859)^{***}$ & 0.8022 (1.795) & $-8.035$ [$-8.426, -7.644$] ($<.001$, $p < .001^{***}$) \\
+\texttt{MARS} (Degree 2) & $0.040\,(0.197)^{***}$ & 0.000 (0.000) & --- & 0.112 (0.092) & 3.82 (0.64) & $0.5131\,(0.3438)^{***}$ & 0.9786 (0.0187) & $-6.282$ [$-6.485, -6.079$] ($0.002$, $p < .001^{***}$) \\
+\texttt{Lasso} (Fixed-$y$, $\lambda_{\text{1se}}$) & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & --- & 0.020 (0.054) & 1.12 (0.33) & $1.2137\,(0.1931)^{***}$ & 0.8495 (0.0726) & $-8.366$ [$-8.569, -8.164$] ($<.001$, $p < .001^{***}$) \\
+\texttt{RandomForest} & $0.020\,(0.141)^{***}$ & 0.000 (0.000) & --- & 0.602 (0.246) & --- & $1.6230\,(1.0009)^{***}$ & 0.7978 (0.1241) & $-8.738$ [$-8.955, -8.522$] ($<.001$, $p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & --- & 0.477 (0.118) & --- & $2.7601\,(14.361)^{***}$ & $-44.27$ (439.3) & $-8.953$ [$-9.261, -8.644$] ($<.001$, $p < .001^{***}$) \\
+\texttt{GAM} (Penalized Splines) & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & --- & 0.650 (0.153) & 15.58 (2.35) & $3.6700\,(6.679)^{***}$ & $-5.736$ (20.40) & $-10.105$ [$-10.423, -9.787$] ($<.001$, $p < .001^{***}$) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$Conditional on recovered zero-confounder splits ($66/100$; overall median \texttt{Exp Err} $= 0.0049$, median $\mathrm{RMSE} = 0.0177\,\text{AU}$, \texttt{Var TPR} $= 1.000$), \texttt{Symbolic-LBBNN} achieves \texttt{Exp Err} $= 0.0044 \pm 0.0011$, $\hat{w}_{M_*} = 0.3291 \pm 0.0014$, $\hat{w}_T = 0.6665 \pm 0.0008$ ($47/66$ exact $2/3$), and $\mathrm{RMSE} = 0.0180 \pm 0.0060\,\text{AU}$ (vs.\ $0.0199 \pm 0.0088\,\text{AU}$ on the $34$ splits retaining a small collinear confounder term). Un-clamped arithmetic $R^2$ for \texttt{ReLU-LBBNN} and \texttt{GAM} is skewed by wide-orbit outliers (medians $0.927$ and $0.981$).}
+\end{table}
+
+\subsubsection{Results}
+Despite strong multicollinearity between stellar mass $M_*$, stellar radius $R_*$, and effective temperature $T_{\text{eff}}$, as well as observational measurement noise and eccentric multi-planet perturbations spanning four orders of magnitude in orbital period, Figure~\ref{fig:exoplanet_real} and Table~\ref{tab:kepler_real} demonstrate that universal configuration \texttt{C0} achieves both zero false-negative pruning and state-of-the-art out-of-sample generalization. Across all $100$ train/test splits, \texttt{Symbolic-LBBNN} achieves \textbf{$100\%$ variable TPR} on $\{M_*, T\}$ (never dropping host stellar mass or orbital period on any split), compresses $13.35$ raw MPM edges down to $6.72 \pm 2.68$ active edges ($1.49 \pm 0.85$ additive terms), and delivers the \textbf{lowest held-out prediction error and highest Beta $R^2$ log-odds of any evaluated method} ($\mathrm{RMSE} = 0.0187 \pm 0.0071\,\text{AU}$, median $0.0177\,\text{AU}$, $R^2 = 1.0000 \pm 0.0000$; full-vector $L_1$ exponent error $0.0426 \pm 0.0761$, median $0.0049$). Across $66\%$ of splits ($95\%$ Wilson CI $[56.3\%, 74.5\%]$, Clopper--Pearson $[55.8\%, 75.2\%]$), \texttt{Symbolic-LBBNN} recovers the exact zero-confounder monomial $M_*^{0.329} T^{2/3}$ directly ($L_1$ exponent error $0.0044 \pm 0.0011$, $\hat{w}_{M_*} = 0.3291 \pm 0.0014$, $\hat{w}_T = 0.6665 \pm 0.0008$ with $47/66$ locking exact $2/3$, $\mathrm{RMSE} = 0.0180 \pm 0.0060\,\text{AU}$), while retaining minor collinear stellar-catalog perturbations ($T_{\text{eff}}$ in $30\%$, $R_p$ in $5\%$, $M_p$ in $3\%$, $e$ in $3\%$, $0\%$ on $R_*$ and $Z_{\text{metal}}$) in the remaining $34$ splits ($\mathrm{RMSE} = 0.0199 \pm 0.0088\,\text{AU}$). Simultaneously, Student-$t_{\nu_r}$ prediction intervals cover $97.2\%$ ($[96.9\%, 97.4\%]$) of held-out planets across four orders of magnitude in semi-major axis (Section~\ref{sec:exp:ablation_uq}).
+
+In GLMM comparisons across baselines (Table~\ref{tab:kepler_real}, Appendix~\ref{app:glmm_full} Table~\ref{tab:glmm_app_exoplanet}), \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +10.101$) significantly outperforms every competitor on both out-of-sample $R^2$ log-odds and Gamma test RMSE: \texttt{SR-PySR} ($\Delta\hat{\eta} = -1.142$, $\mathrm{OR}_{R^2} = 0.319$, $p < .001$; Gamma RMSE ratio $1.351\times$, $p < .001$; mean $0.0253$ vs.\ $0.0187\,\text{AU}$), \texttt{FBMS-BGNLM} ($\Delta\hat{\eta} = -2.674$, $\mathrm{OR}_{R^2} = 0.069$, $p < .001$; Gamma ratio $3.225\times$, mean $0.0610\,\text{AU}$, $14.29\times$ larger Gamma $L_1$ exponent error $0.2133$ vs.\ $0.0426$, $p < .001$), \texttt{SR-Operon} ($20.58\times$ Gamma ratio, $0\%$ exact law), \texttt{MARS} ($26.93\times$), \texttt{Lasso} ($65.38\times$), \texttt{RandomForest} ($85.50\times$), \texttt{ReLU-LBBNN} ($128.0\times$, mean $2.760\,\text{AU}$, $33.39 \pm 11.93$ active edges), and \texttt{GAM} ($193.7\times$, mean $3.670\,\text{AU}$; all $p < .001$). Meanwhile, \texttt{FBMS-BGNLM} ($62\%$ exact law, $p = .557^{\text{ns}}$ vs.\ $66\%$) attains comparable Binomial exact-law odds while trailing on TPR ($0.940$ vs.\ $1.000$, $p = .008^{**}$), and changing \texttt{FBMS}'s prior from $g = \min(p^2, n)$ to $g = n$ induces severe $\texttt{exp\_dbl}$ extrapolation spikes averaging $983.1\,\text{AU}$ RMSE (Appendix~\ref{app:fbms_priors}), whereas \texttt{Symbolic-LBBNN}'s post-trained MPM prevents wide-orbit extrapolation spikes completely.
+
+\subsection{General nonlinear regression on the Friedman benchmark}
+\label{sec:exp:nonlinear}
+
+\subsubsection{Experimental design and baselines}
+Our third study evaluates general mixed trigonometric, quadratic, and linear structure discovery on the classical benchmark of \citet{friedman1991multivariate}. For each seed $s \in \{1, \dots, M\}$, we generate $n = 500$ training and $n_{\text{test}} = 300$ test observations with $p = 10$ covariates $X_{ik} \sim \mathrm{Uniform}(0.05, 1.0)$ ($i = 1, \dots, n$; $k = 1, \dots, 10$) from
+\begin{equation}
+\label{eq:dgp_friedman}
+Y_i = 10\sin(\pi X_{i1} X_{i2}) + 20(X_{i3} - 0.5)^2 + 10 X_{i4} + 5 X_{i5} + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}(0, 1.0^2),
+\end{equation}
+where $X_1, \dots, X_5$ are true signal variables and $X_6, \dots, X_{10}$ are inactive noise covariates. We evaluate a three-hidden-layer Input-Skip \texttt{Symbolic-LBBNN} ($L = 4$, sizes $(10, 12, 8, 8, 1)$) placing $\sigma_{\text{clog}}, \sigma_{\text{id}}$ in Layer~1, $\sigma_{\exp}, \sigma_{\text{sq}}, \sigma_{\text{id}}$ in Layer~2, and $\sigma_{\sin}, \sigma_{\text{sq}}, \sigma_{\text{id}}$ in Layer~3 ($\pi_0 = 0.25$, $\beta_{\text{depth}} = 0.3$, $\beta_{\text{comp}} = 0.25$) trained under the \textbf{exact same universal configuration \texttt{C0}} (shared $\sigma_w = 5.0$ across every layer, $T_1 = 600$, $n_{\text{restarts}} = 3$) so that the 3-hop pathway $\sigma_{\text{clog}} \to \sigma_{\exp} \to \sigma_{\sin}$ synthesizes $\sin(\pi X_{i1} X_{i2})$ directly in closed form. We score both strict exact equation discovery (zero confounder covariates, clean $\sin(\pm\pi X_1 X_2)$ without redundant phase offsets, and $\mathcal{O}(10^{-1})$ coefficient agreement across all four additive blocks) and functional exact recovery (allowing algebraically equivalent composite expressions representing the same four blocks within noise tolerances). We compare against \texttt{FBMS-BGNLM} (\texttt{gmjmcmc.parallel}, $R_{\text{chains}}=40, P_{\text{pop}}=30$, with radian trigonometric primitives $\sin(\pi x), \sin(x), \cos(x)$ under \texttt{Jeffreys-BIC} with known noise variance $\sigma^2 = 1.0$, MPM feature extraction, and native BMA predictions), \texttt{SR-PySR}, \texttt{SR-Operon}, \texttt{MARS}, \texttt{GAM}, \texttt{Lasso}, \texttt{RandomForest}, and \texttt{ReLU-LBBNN}.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig4_friedman_nonlinear.pdf}
+  \caption{Friedman nonlinear benchmark results across $M = 100$ Monte Carlo replications for 3-layer \texttt{Symbolic-LBBNN} under universal configuration \texttt{C0}. (a) Distribution of active symbolic sub-expression occurrences per covariate $X_1, \dots, X_{10}$, showing means $\pm 95\%$ CIs and separation between true signals $X_1, \dots, X_5$ (mean $1.16$ active terms per signal: $X_1, X_2, X_4, X_5$ in $100\%$ of seeds, $X_3$ in $99\%$) and noise covariates $X_6, \dots, X_{10}$ (mean $0.002$; only $X_9$ retained once in $100$ seeds). (b) Joint distribution of MPM active-path network density ($97.5\%$ pruned, mean density $2.51\%$) and held-out test RMSE ($n_{\text{test}} = 300$, mean RMSE $1.033$, median $1.019$) with a $95\%$ bivariate data ellipse relative to the oracle noise floor $\sigma = 1.00$.}
+  \label{fig:friedman_results}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against universal 3-layer \texttt{Symbolic-LBBNN} (\texttt{C0}, Ref $\hat{\eta}_0 = +2.971$, $\hat{\sigma}_{\text{seed}} = 0.077$) on Benchmark 3 (Friedman \#1 Nonlinear Benchmark, $p = 10$, $\sigma = 1.000$) across $M = 100$ matched seeds. Strict / Functional Exact reports strict closed-form $\sin(\pm\pi X_1 X_2) + 20(X_3-0.5)^2 + 10 X_4 + 5 X_5$ recovery alongside functionally equivalent exact discovery; Active Terms counts simplified non-intercept additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $157.35\,(12.69)$ active MPM synaptic edges). Superscripts on \texttt{Exact Var} (Binomial GLMM), \texttt{Strict Exact} (Binomial GLMM), and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\label{tab:friedman_results}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Method & TPR / FPR & Exact Var & Strict / Func Exact & Terms & Test RMSE & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} (Ref)$^{\dagger}$ & 0.998 / 0.002 & 0.980 (0.141) & 0.630 / 0.760 & 3.48 (0.87) & 1.033 (0.085) & 0.951 (0.010) & Ref ($\hat{\eta}_0 = +2.971$) \\
+\texttt{FBMS-BGNLM} (Parallel, JBIC) & 1.000 / 0.000 & $1.000\,(0.000)^{\text{ns}}$ & $0.250^{***}$ / 0.900 & 4.48 (0.56) & $1.012\,(0.041)^{**}$ & 0.953 (0.005) & $+0.050$ [$+0.016, +0.084$] ($1.051$, $p = .004^{**}$) \\
+\texttt{MARS} (Degree 2) & 1.000 / 0.010 & $0.950\,(0.219)^{\text{ns}}$ & $0.000^{***}$ / 0.000 & 18.82 (0.70) & $1.103\,(0.043)^{***}$ & 0.945 (0.005) & $-0.131$ [$-0.165, -0.097$] ($0.877$, $p < .001^{***}$) \\
+\texttt{GAM} (Penalized Splines) & 1.000 / 0.276 & $0.200\,(0.402)^{***}$ & $0.000^{***}$ / 0.000 & 15.63 (1.37) & $1.643\,(0.086)^{***}$ & 0.877 (0.014) & $-1.003$ [$-1.039, -0.967$] ($0.367$, $p < .001^{***}$) \\
+\texttt{RandomForest} & 0.954 / 0.000 & $0.770\,(0.423)^{***}$ & $0.000^{***}$ / 0.000 & --- & $2.177\,(0.099)^{***}$ & 0.785 (0.016) & $-1.675$ [$-1.711, -1.639$] ($0.187$, $p < .001^{***}$) \\
+\texttt{SR-Operon} (Native C++ + MDL) & 0.848 / 0.040 & $0.220\,(0.416)^{***}$ & $0.000^{***}$ / 0.000 & 7.07 (12.14) & $2.258\,(0.249)^{***}$ & 0.766 (0.051) & $-1.784$ [$-1.846, -1.722$] ($0.168$, $p < .001^{***}$) \\
+\texttt{Lasso} (CV $\lambda_{\text{1se}}$) & 0.892 / 0.028 & $0.370\,(0.485)^{***}$ & $0.000^{***}$ / 0.000 & 4.60 (0.78) & $2.590\,(0.124)^{***}$ & 0.695 (0.027) & $-2.145$ [$-2.183, -2.106$] ($0.117$, $p < .001^{***}$) \\
+\texttt{SR-PySR} (Evolutionary) & 0.736 / 0.000 & $0.020\,(0.141)^{***}$ & $0.000^{***}$ / 0.000 & 5.21 (3.19) & $2.677\,(0.271)^{***}$ & 0.671 (0.065) & $-2.255$ [$-2.319, -2.190$] ($0.105$, $p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} & 1.000 / 1.000 & $0.000\,(0.000)^{***}$ & $0.000^{***}$ / 0.000 & --- & $2.975\,(0.355)^{***}$ & 0.592 (0.107) & $-2.608$ [$-2.694, -2.522$] ($0.074$, $p < .001^{***}$) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Symbolic-LBBNN} prunes $31.20$ raw MPM edges down to $11.48 \pm 2.74$ active post-training edges ($2.51\%$ density, $97.5\%$ pruned) and $|\mathcal{A}| = 3.48 \pm 0.87$ simplified additive readout terms, lifting strict exact equation discovery from $0.0\%$ (pre-snap) to $63.0\%$ ($76.0\%$ functional exact; median $\mathrm{RMSE} = 1.0187$). \texttt{FBMS-BGNLM} retains $4.48$ terms because $(X_3 - 0.5)^2$ splits into expanded polynomials $X_3 + X_3^2$, driving its lower strict exact match ($25.0\%$).}
+\end{table}
+
+\subsubsection{Results}
+As summarized in Figures~\ref{fig:friedman_results} and \ref{fig:baseline_synthesis}(c) and Table~\ref{tab:friedman_results}, universal configuration \texttt{C0} synthesizes $\sin(\pi X_{i1} X_{i2})$ directly through the 3-hop composition Layer~1 ($\sigma_{\text{clog}}$) $\to$ Layer~2 ($\sigma_{\exp}$) $\to$ Layer~3 ($\sigma_{\sin}$), while identity and quadratic neurons compose $(X_{i3} - 0.5)^2$ and input-skip readout edges capture $10 X_{i4} + 5 X_{i5}$. Across $M = 100$ matched seeds, \texttt{Symbolic-LBBNN} prunes $97.5\%$ of candidate connections down from $31.20$ raw MPM edges to \textbf{$11.48 \pm 2.74$ active edges} ($2.51\%$ density) and \textbf{$3.48 \pm 0.87$ simplified additive readout terms}---achieving $99.8\%$ signal TPR, $0.2\%$ noise FPR ($X_9$ retained in just $1/100$ seeds), \textbf{$98.0\%$ exact 5-covariate support recovery} ($95\%$ Wilson CI $[93.0\%, 99.8\%]$), \textbf{$63.0\%$ strict closed-form equation discovery} ($95\%$ CI $[52.8\%, 72.4\%]$; lifted from $0.0\%$ pre-snap via conditional MAP Farey snapping of exponents and $\pm\pi$ phases), and \textbf{$76.0\%$ functional exact recovery} ($95\%$ CI $[66.4\%, 84.0\%]$), alongside a mean held-out RMSE of \textbf{$1.0334 \pm 0.0854$} (median $1.0187$, $R^2 = 0.9511$).
+
+Comparing across external baselines in Table~\ref{tab:friedman_results} and Appendix~\ref{app:glmm_full} (Table~\ref{tab:glmm_app_friedman}), \texttt{Symbolic-LBBNN} outperforms \texttt{MARS} ($\Delta\hat{\eta} = -0.131$, Gamma RMSE ratio $1.067\times$, $5.44\times$ fewer terms), \texttt{GAM} ($\Delta\hat{\eta} = -1.003$, $1.589\times$ RMSE), \texttt{RandomForest} ($\Delta\hat{\eta} = -1.675$, $2.107\times$ RMSE), native C++ \texttt{SR-Operon} ($\Delta\hat{\eta} = -1.784$, $2.185\times$ RMSE, $22\%$ exact support), linear \texttt{Lasso} ($\Delta\hat{\eta} = -2.145$, $2.506\times$ RMSE), evolutionary \texttt{SR-PySR} ($\Delta\hat{\eta} = -2.255$, $2.591\times$ RMSE, $2\%$ exact support, $\mathrm{RMSE} = 2.677$), and dense \texttt{ReLU-LBBNN} ($\Delta\hat{\eta} = -2.608$, $2.878\times$ RMSE, $157.35$ edges, $1.000$ FPR; all $p < .001$). Notably, while parallel \texttt{FBMS-BGNLM} (equipped with explicit $\sin(\pi x)$ transforms and known $\sigma^2 = 1.0$) achieves marginally higher Beta $R^2$ ($\Delta\hat{\eta} = +0.050$, $p = .004^{**}$) and higher functional exactness ($90\%$ vs.\ $76\%$, $p = .011^{*}$), \texttt{Symbolic-LBBNN} outperforms \texttt{FBMS-BGNLM} decisively on \textbf{strict exact closed-form recovery} ($63.0\%$ vs.\ $25.0\%$, Binomial GLMM $p < .001^{***}$) and active-term parsimony ($3.48$ vs.\ $4.48$ terms, $1.289\times$, $p < .001^{***}$) because \texttt{Symbolic-LBBNN}'s affine $\sigma_{\text{id}} \to \sigma_{\text{sq}}$ routing recovers $(X_3 - 0.5)^2$ as a single centered binomial square rather than splitting $X_3$ and $X_3^2$.
+
+\subsection{Multivariate 3D dynamical system discovery (SINDy)}
+\label{sec:exp:sindy3d}
+
+\subsubsection{Experimental design and baselines}
+To evaluate multivariate response modeling ($\bm{y}_i \in \mathbb{R}^q$, $q = 3$) and joint structural discovery in coupled nonlinear dynamical systems (extending \citealp{hubin2025bgnlm}), we benchmark all continuous methods on a 3D R\"ossler--Lorenz hybrid ODE system embedded in $p = 6$ candidate covariates. For each seed $s \in \{1, \dots, M\}$, we draw $n = 500$ training and $n_{\text{test}} = 250$ test state vectors $X_{ik} \stackrel{\text{i.i.d.}}{\sim} \mathrm{Uniform}(-\pi, \pi)$ ($k = 1, \dots, 6$), where $x_{i1}, x_{i2}, x_{i3}$ are the active 3D phase-space coordinates and $x_{i4}, x_{i5}, x_{i6}$ are pure noise covariates, and observe the noisy derivative vector $\bm{Y}_i = (\dot{x}_{i1}, \dot{x}_{i2}, \dot{x}_{i3})^\top \in \mathbb{R}^3$:
+\begin{equation}
+\label{eq:dgp_sindy3d}
+\begin{aligned}
+  \dot{x}_{i1} &= -x_{i2} - x_{i3} + 1.5\sin(x_{i1}) + \varepsilon_{i1}, \\
+  \dot{x}_{i2} &= x_{i1} + 0.2\,x_{i2} + \varepsilon_{i2}, \\
+  \dot{x}_{i3} &= 0.4 + x_{i1} x_{i3} - 5.7\,x_{i3} + \varepsilon_{i3},
+\end{aligned}
+\qquad \varepsilon_{ir} \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(0, 0.05^2).
+\end{equation}
+We fit a single joint multi-output \texttt{Symbolic-LBBNN} with $n^{(L)} = Q = 3$ readout predictors (\texttt{sizes = c(6, 20, 15, 3)}), sharing hidden symbolic operators ($\sigma_{\text{clog}}, \sigma_{\text{id}}, \sigma_{\sin}, \sigma_{\text{sq}}, \sigma_{\exp}$) across all three ODEs under the exact same universal configuration \texttt{C0}. We compare against all eight continuous baselines fitted per coordinate: \texttt{FBMS-BGNLM} (parallel GMJMCMC under \texttt{ZS-null} with trigonometric and polynomial transforms), \texttt{SR-Operon}, \texttt{SR-PySR}, \texttt{MARS}, \texttt{GAM}, \texttt{Lasso}, \texttt{RandomForest}, and joint multi-output \texttt{ReLU-LBBNN}.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig5_sindy_3d.pdf}
+  \caption{Multivariate 3D R\"ossler--Lorenz SINDy benchmark results across $M = 100$ matched seeds ($p = 6$, $q = 3$, $\sigma = 0.05$) under universal configuration \texttt{C0}. (a) Joint support recovery across the 3 ODEs, exact 3-equation symbolic system discovery, and mean out-of-sample $R^2$ (with Binomial GLMM significance relative to \texttt{Symbolic-LBBNN}). (b) Beta GLMM out-of-sample $R^2$ log-odds contrasts $\Delta\hat{\eta}_m$ ($95\%$ Wald CIs) relative to \texttt{Symbolic-LBBNN}.}
+  \label{fig:sindy_3d}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against joint multi-output \texttt{Symbolic-LBBNN} (\texttt{C0}, Ref $\hat{\eta}_0 = +7.481$, $\hat{\sigma}_{\text{seed}} = 0.023$) on Benchmark 4 (Multivariate 3D SINDy, $p = 6$, $q = 3$, $\sigma = 0.05$) across $M = 100$ matched seeds. Exact System requires simultaneous recovery of all three ODE supports with zero noise covariates and noiseless $R^2 > 0.9985$; Active Terms counts simplified non-intercept additive readout terms $|\mathcal{A}|$ summed across the 3 ODEs (omitted for black-box ensembles). Superscripts on \texttt{Exact System} (Binomial GLMM) and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{\text{ns}}\,p\ge .05$).}
+\label{tab:sindy_3d}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Method & Joint Support & Exact System & Var FPR & Active Terms & Test RMSE & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} ($q=3$, Ref)$^{\dagger}$ & 1.000 (0.000) & 1.000 (0.000) & 0.000 (0.000) & 7.37 (0.75)$^{\dagger}$ & 0.0501 (0.0012) & 0.9996 (0.0000) & Ref ($\hat{\eta}_0 = +7.481$) \\
+\texttt{FBMS-BGNLM} (Per-ODE, \texttt{ZS-null}) & 1.000 (0.000) & $1.000\,(0.000)^{\text{ns}}$ & 0.000 (0.000) & 7.00 (0.00) & $0.0501\,(0.0012)^{\text{ns}}$ & 0.9996 (0.0000) & $+0.007$ [$-0.196, +0.211$] ($1.007$, $p = .945^{\text{ns}}$) \\
+\texttt{SR-PySR} (Evolutionary) & 1.000 (0.000) & $1.000\,(0.000)^{\text{ns}}$ & 0.000 (0.000) & 7.02 (0.14) & $0.0500\,(0.0012)^{***}$ & 0.9996 (0.0000) & $+0.002$ [$-0.202, +0.205$] ($1.002$, $p = .986^{\text{ns}}$) \\
+\texttt{SR-Operon} (Native C++ + MDL) & 0.010 (0.100) & $0.010\,(0.100)^{***}$ & 0.290 (0.151) & 14.21 (3.82) & $0.0932\,(0.0866)^{***}$ & 0.9979 (0.0047) & $-0.548$ [$-0.736, -0.361$] ($0.578$, $p < .001^{***}$) \\
+\texttt{MARS} (Degree 2) & 1.000 (0.000) & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & 22.20 (1.06) & $0.1008\,(0.0564)^{***}$ & 0.9993 (0.0002) & $-0.495$ [$-0.683, -0.306$] ($0.610$, $p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} ($q=3$) & 0.040 (0.197) & $0.000\,(0.000)^{***}$ & 0.161 (0.083) & --- & $0.5823\,(0.0739)^{***}$ & 0.9779 (0.0029) & $-3.689$ [$-3.840, -3.539$] ($0.025$, $p < .001^{***}$) \\
+\texttt{RandomForest} & 0.000 (0.000) & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & --- & $1.3905\,(0.1229)^{***}$ & 0.9551 (0.0041) & $-4.424$ [$-4.573, -4.275$] ($0.012$, $p < .001^{***}$) \\
+\texttt{GAM} (Penalized Splines) & 0.020 (0.141) & $0.000\,(0.000)^{***}$ & 0.228 (0.128) & 15.09 (2.20) & $1.9206\,(0.0881)^{***}$ & 0.9682 (0.0026) & $-4.069$ [$-4.219, -3.920$] ($0.017$, $p < .001^{***}$) \\
+\texttt{Lasso} (CV $\lambda_{\text{1se}}$) & 0.020 (0.141) & $0.000\,(0.000)^{***}$ & 0.011 (0.032) & 6.14 (0.38) & $2.0095\,(0.0936)^{***}$ & 0.9464 (0.0031) & $-4.611$ [$-4.760, -4.462$] ($0.010$, $p < .001^{***}$) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$Joint multi-output \texttt{Symbolic-LBBNN} ($Q = 3$) prunes $49.39$ raw MPM edges down to $12.81 \pm 0.72$ active edges and $7.37 \pm 0.75$ simplified non-intercept additive readout terms summed across all three ODEs, matching the $\sigma = 0.050$ oracle floor (median $\mathrm{RMSE} = 0.0500$); black-box \texttt{ReLU-LBBNN} retains $133.07\,(11.62)$ active MPM synaptic edges.}
+\end{table}
+
+\subsubsection{Results}
+As shown in Figure~\ref{fig:sindy_3d} and Table~\ref{tab:sindy_3d}, a single joint multi-output \texttt{Symbolic-LBBNN} ($Q = 3$) under universal configuration \texttt{C0} simultaneously recovers all three governing differential equations ($\dot{x}_1, \dot{x}_2, \dot{x}_3$) in \textbf{$100\%$ of seeds} ($95\%$ Wilson CI $[96.3\%, 100\%]$ joint support and exact system discovery), with $100\%$ variable TPR, $0.000$ variable FPR, $12.81 \pm 0.72$ active edges (pruned from $49.39$ raw MPM edges), $7.37 \pm 0.75$ simplified additive readout terms across the three coordinates, and a multivariate test RMSE of \textbf{$0.0501 \pm 0.0012$} (median $0.0500$, $R^2 = 0.9996$) directly at the $\sigma = 0.050$ oracle floor. Because signed phase-space coordinates spanning $[-\pi, \pi]$ preclude positive-domain $\sigma_{\text{clog}} \to \sigma_{\exp}$ multiplication for $x_1 x_3$, \texttt{Symbolic-LBBNN} synthesizes the bilinear interaction algebraically through quadratic $\sigma_{\text{sq}}$ polarization identities without losing predictive precision. Per-coordinate \texttt{FBMS-BGNLM} ($100\%$ exact, $7.00$ terms, RMSE $0.0501$, Beta $R^2$ $p = .945^{\text{ns}}$) and \texttt{SR-PySR} ($100\%$ exact, $7.02$ terms, RMSE $0.0500$, Beta $R^2$ $p = .986^{\text{ns}}$) match this recovery performance when run independently per coordinate, whereas \texttt{Symbolic-LBBNN} learns all three coupled ODEs jointly inside a single shared network. Meanwhile, Beta GLMM contrasts confirm significant $R^2$ reductions for \texttt{MARS} ($0\%$ exact, $22.20$ terms, $\Delta\hat{\eta} = -0.495$), native C++ \texttt{SR-Operon} ($\Delta\hat{\eta} = -0.548$, $1\%$ exact, $0.290$ FPR), dense \texttt{ReLU-LBBNN} ($\Delta\hat{\eta} = -3.689$, $133.07$ edges), \texttt{GAM} ($\Delta\hat{\eta} = -4.069$), \texttt{RandomForest} ($\Delta\hat{\eta} = -4.424$), and \texttt{Lasso} ($\Delta\hat{\eta} = -4.611$; all $p < .001$ in Appendix~\ref{app:glmm_full}, Table~\ref{tab:glmm_app_sindy}).
+
+\subsection{Matched Stage-I to Stage-II ablation and Student-\texorpdfstring{$t_{\nu_r}$}{t} UQ calibration}
+\label{sec:exp:ablation_uq}
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures_continuous/fig6_baseline_comparisons.pdf}
+  \caption{Cross-benchmark synthesis and held-out uncertainty calibration across $M = 100$ matched seeds: (a) Synthetic Kepler exact support and exact rational law rates ($95\%$ Clopper--Pearson CIs); (b) NASA Exoplanet Archive ($n = 939$) out-of-sample test RMSE (geometric mean circles + $95\%$ CI, arithmetic mean open diamonds); (c) Friedman \#1 exact support, functional exact, and strict exact recovery rates; and (d) Empirical coverage of nominal $95\%$ Student-$t_{\nu_r}$ held-out predictive intervals ($y^*$), epistemic mean CIs ($f_{\text{true}}$), and $\beta$ readout/monomial parameter CIs across all four continuous benchmarks.}
+  \label{fig:baseline_synthesis}
+\end{figure}
+
+To isolate the causal contribution of each inference component under the single universal \texttt{C0} setup, we evaluated four progressive sub-stages on matched seeds $1\text{--}10$ across all four tasks ($160$ deterministic checkpoints; Table~\ref{tab:ablation_c0} and Figure~\ref{fig:priors_dynamics}(c)):
+(A)~\emph{Raw Stage-I MPM},
+(B)~\emph{Stage-II Fixed-Mask MAP} (conditioning directly on $\mathcal{M}_{\text{MPM}}$ without pruning),
+(C)~\emph{Unified Top-Down Laplace Pruning (Pre-Snap)}, and
+(D)~\emph{Conditional MAP Farey Snapping (Post-Snap)}.
+Across every task, Stage~I alone guarantees zero-omission signal recall ($\mathrm{Var\ TPR} \in [0.98, 1.00]$) yet retains moderate skip/neuron redundancy ($13.00$ edges on Kepler, $44.10$ on 3D SINDy, $28.70$ on Friedman). Fixed-mask MAP debiasing reduces RMSE immediately on Kepler ($0.0061 \to 0.0051$) and NASA Exoplanets ($0.0227 \to 0.0159\,\text{AU}$), but leaves $0\%$ exact discovery on Friedman and $10\%$ on 3D SINDy. Unified top-down Laplace pruning (Stage~C) collapses edge bloat cleanly ($44.00 \to 12.70$ edges and $0.118 \to 0.000$ FPR on 3D SINDy, jumping exact system discovery from $10\%$ to $100\%$; $28.50 \to 11.20$ edges on Friedman; $12.00 \to 5.00$ edges on Kepler). Finally, bottom-up conditional MAP Farey snapping (Stage~D) resolves the continuous rational-exponent bottleneck, lifting matched 10-seed exact discovery from $20\%$ to $100\%$ on Synthetic Kepler ($L_1$ error $0.00271 \to 0.00000$) and from $0\%$ to $60\%$ strict ($80\%$ functional) exact recovery on 3-layer Friedman \#1 without degrading RMSE ($1.0833 \to 1.0831$).
+
+\begin{table}[t!]
+\centering
+\caption{Matched $10$-seed Stage-I to Stage-II ablation across all four continuous benchmarks under identical universal \texttt{C0} hyperparameters ($160$ matched checkpoints, $100\%$ strict MPM nesting $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ verified).}
+\label{tab:ablation_c0}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+Benchmark & Inference Stage & Active Edges & Terms & Var TPR & Var FPR & Support Rec & Strict Exact & Exp Err & Test RMSE \\
+\midrule
+Synthetic Kepler & A: Stage-I Raw MPM & 13.00 & 4.50 & 1.000 & 0.000 & 1.00 & 0.00 & 0.09211 & 0.0061 \\
+ & B: Stage-II Fixed-Mask MAP & 12.00 & 3.90 & 1.000 & 0.000 & 1.00 & 0.60 & 0.02580 & 0.0051 \\
+ & C: Unified Prune (Pre-Snap) & 5.00 & 1.00 & 1.000 & 0.000 & 1.00 & 0.20 & 0.00271 & 0.0051 \\
+ & D: Cond. MAP Farey Snap & \textbf{5.00} & \textbf{1.00} & \textbf{1.000} & \textbf{0.000} & \textbf{1.00} & \textbf{1.00} & \textbf{0.00000} & \textbf{0.0051} \\
+\midrule
+3D SINDy ($q=3$) & A: Stage-I Raw MPM & 44.10 & 20.70 & 1.000 & 0.127 & 0.10 & 0.10 & --- & 0.0510 \\
+ & B: Stage-II Fixed-Mask MAP & 44.00 & 20.50 & 1.000 & 0.118 & 0.10 & 0.10 & --- & 0.0506 \\
+ & C: Unified Prune (Pre-Snap) & 12.70 & 7.70 & 1.000 & 0.000 & 1.00 & 1.00 & --- & 0.0504 \\
+ & D: Cond. MAP Farey Snap & \textbf{12.70} & \textbf{7.70} & \textbf{1.000} & \textbf{0.000} & \textbf{1.00} & \textbf{1.00} & --- & \textbf{0.0503} \\
+\midrule
+NASA Exoplanets & A: Stage-I Raw MPM & 12.00 & 4.20 & 1.000 & 0.117 & 0.60 & 0.20 & 0.18939 & 0.0227 \\
+ & B: Stage-II Fixed-Mask MAP & 11.50 & 3.50 & 1.000 & 0.150 & 0.50 & 0.30 & 0.11221 & 0.0159 \\
+ & C: Unified Prune (Pre-Snap) & 8.40 & 1.90 & 1.000 & 0.150 & 0.30 & 0.30 & 0.10512 & 0.0164 \\
+ & D: Cond. MAP Farey Snap & 8.40 & 1.90 & 1.000 & 0.150 & 0.30 & 0.30 & \textbf{0.09819} & 0.0164 \\
+\midrule
+Friedman \#1 (3L) & A: Stage-I Raw MPM & 28.70 & 6.20 & 0.980 & 0.000 & 0.90 & 0.00 & --- & 1.1398 \\
+ & B: Stage-II Fixed-Mask MAP & 28.50 & 6.20 & 0.980 & 0.000 & 0.90 & 0.00 & --- & 1.1257 \\
+ & C: Unified Prune (Pre-Snap) & 11.20 & 2.90 & 0.980 & 0.000 & 0.90 & 0.00 & --- & 1.0833 \\
+ & D: Cond. MAP Farey Snap & \textbf{11.20} & \textbf{2.90} & \textbf{0.980} & \textbf{0.000} & \textbf{0.90} & \textbf{0.60} (0.80 func.) & --- & \textbf{1.0831} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Complementing structural accuracy, Table~\ref{tab:uq_calibration} and Figure~\ref{fig:baseline_synthesis}(d) report full $100$-seed held-out Student-$t_{\nu_r}$ calibration via Equation~\eqref{eq:nig_readout}. Empirical $95\%$ prediction intervals track nominal $95\%$ coverage tightly across every simulated benchmark---\textbf{$94.8\%$} ($[94.5\%, 95.2\%]$) on Synthetic Kepler ($\hat{\sigma}_{\text{post}} = 0.0050$ vs.\ oracle $\sigma_\epsilon = 0.0050$), \textbf{$94.9\%$} ($[94.7\%, 95.1\%]$ across $q_1=94.7\%, q_2=95.1\%, q_3=94.9\%$) on 3D SINDy ($\hat{\sigma}_{\text{post}} = 0.0498$ vs.\ $0.0500$), and \textbf{$94.6\%$} ($[94.3\%, 94.9\%]$) on 3-layer Friedman \#1 ($\hat{\sigma}_{\text{post}} = 1.0142$ vs.\ $1.0000$)---and provide conservative $97.2\%$ coverage ($[96.9\%, 97.4\%]$, $\hat{\sigma}_{\text{post}} = 0.0165\,\text{AU}$) under real heavy-tailed observational errors on NASA Exoplanets. Conditional on exact structural/exponent recovery, $95\%$ Student-$t_{\nu_r}$ intervals for readout coefficients $\bm{\beta}$ achieve $87.9\%$ coverage on Synthetic Kepler ($n=99$), $96.8\%$ on 3D SINDy ($n=99$), and $92.2\%$ on Friedman \#1 ($n=64$), while epistemic mean intervals (conditioning solely on fixed $\bm{\Phi}_r$ without inner-layer nonlinear covariance) attain $89.5\%$, $91.4\%$, and $76.3\%$, highlighting minor post-selection optimism on deep multi-layer models where inner $\sin/\mathrm{sq}$ weights remain continuous.
+
+\begin{table}[t!]
+\centering
+\caption{Full $100$-seed held-out Student-$t_{\nu_r}$ uncertainty calibration and sharpness audit via Equation~\eqref{eq:nig_readout} under universal configuration \texttt{C0} (Mean across $100$ test sets; $\beta$ CI evaluated across exact/near-exact structural matches $n$).}
+\label{tab:uq_calibration}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Benchmark & True $\sigma_\epsilon$ & $\hat{\sigma}_{\text{post}}$ & 95\% PI Cov [95\% CI] & 95\% PI Width & Test NLL & Mean 95\% CI Cov & Mean 95\% CI Width & $\beta$ 95\% CI Cov ($n$) \\
+\midrule
+Synthetic Kepler & 0.005 & 0.0050 & 0.948 [0.945, 0.952] & 0.0196 & -3.8766 & 0.895 & 0.00094 & 0.879 (99) \\
+3D SINDy ($q=3$) & 0.050 & 0.0498 & 0.949 [0.947, 0.951] & 0.1964 & -1.5736 & 0.914 & 0.01379 & 0.968 (99) \\
+NASA Exoplanets & --- & 0.0165 & 0.972 [0.969, 0.974] & 0.0650 & -2.5068 & --- & --- & --- \\
+Friedman \#1 (3L) & 1.000 & 1.0142 & 0.946 [0.943, 0.949] & 4.0022 & 1.4519 & 0.763 & 0.35363 & 0.922 (64) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Cross-benchmark hierarchical GLMM synthesis}
+\label{sec:exp:joint_glmm}
+
+To synthesize evidence across all $d \in \{1, \dots, 4\}$ continuous benchmarks simultaneously, we fit a balanced Joint Cross-Benchmark Hierarchical GLMM across all $4 \text{ tasks} \times 100 \text{ seeds} \times 9 \text{ methods} = 3{,}600$ matched evaluations over normalized relative test error $r_{dsm} = \mathrm{RMSE}_{dsm} / \sigma_d^*$ (scaled by each task's oracle noise floor $\sigma_d^* \in \{0.005, 0.01698, 1.000, 0.050\}$, where $\sigma_2^* = 0.01698\,\text{AU}$ is the empirical residual RMSE of theoretical Kepler's third law $a = M_*^{1/3}T^{2/3}$ evaluated across the full $n_{\text{total}} = 939$ NASA Exoplanet Archive), out-of-sample $R_{dsm}^2 \in (0, 1)$, and binary strict exact goal recovery:
+\begin{equation}
+\label{eq:glmm_joint}
+g\!\left(\mathbb{E}[Y_{dsm} \mid u_d, v_{dm}, b_{ds}]\right) = \beta_0 + \beta_m^{(\text{method})} + u_d^{(\text{data})} + v_{dm}^{(\text{data:method})} + b_{ds}^{(\text{seed})},
+\end{equation}
+where $u_d \sim \mathcal{N}(0, \sigma_{\text{data}}^2)$, $v_{dm} \sim \mathcal{N}(0, \sigma_{\text{data:method}}^2)$, and $b_{ds} \sim \mathcal{N}(0, \sigma_{\text{seed}}^2)$ partition variance across benchmark regimes, method-by-benchmark interactions, and matched Monte Carlo seeds via intraclass correlation coefficients (ICCs).
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=0.97\textwidth]{figures_continuous/fig7_glmm_contrasts.pdf}
+  \caption{Forest plots of Beta GLMM out-of-sample $R^2$ log-odds contrasts $\Delta\hat{\eta}_m$ (with $95\%$ Wald confidence intervals) relative to universal \texttt{Symbolic-LBBNN} (dashed vertical line at zero): (a) Tasks~1 \& 2 (Synthetic Kepler and NASA Exoplanets); (b) Task~3 (Friedman \#1); (c) Task~4 (3D SINDy); and (d) Balanced Joint Cross-Benchmark Hierarchical GLMM ($N = 3{,}600$) pooling Beta out-of-sample $R^2$ log-odds (bottom axis) and Binomial strict exact discovery log-odds (top axis) across all $4$ continuous tasks $\times$ $100$ seeds $\times$ $9$ methods.}
+  \label{fig:glmm_contrasts}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Balanced Joint Cross-Benchmark Hierarchical GLMM fixed-effect contrasts ($\hat{\beta}_m$ [95\% CI], ratio/OR $e^{\hat{\beta}_m}$, and $p$-value relative to \texttt{Symbolic-LBBNN} \texttt{C0}) alongside random-effect standard deviations ($\hat{\sigma}$) and intraclass correlation coefficients ($\mathrm{ICC}$) across all $4$ continuous tasks $\times$ $100$ seeds $\times$ $9$ methods ($N = 3{,}600$ fits).}
+\label{tab:joint_glmm}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Method / Component & \multicolumn{2}{c}{Relative Test RMSE (\texttt{Gamma}, log)} & \multicolumn{2}{c}{Out-of-Sample $R^2$ (\texttt{Beta}, logit)} & \multicolumn{2}{c}{Strict Exact Discovery (\texttt{Binomial}, logit)} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+ & $\hat{\beta}_m$ [95\% CI] & Ratio ($p$) & $\hat{\beta}_m$ [95\% CI] & OR ($p$) & $\hat{\beta}_m$ [95\% CI] & OR ($p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} (Ref $\beta_0$) & $+0.038$ [$-1.080, +1.156$] & Ref ($1.039\times$ oracle) & $+7.529$ [$+5.974, +9.083$] & Ref & $+6.497$ [$+3.810, +9.183$] & Ref \\
+\texttt{FBMS-BGNLM} & $+0.288$ [$-0.764, +1.339$] & $1.333\times$ ($p = .592$) & $-0.989$ [$-2.408, +0.430$] & $0.372$ ($p = .172$) & $-0.238$ [$-2.761, +2.284$] & $0.788$ ($p = .853$) \\
+\texttt{SR-PySR} & $+0.320$ [$-0.732, +1.372$] & $1.377\times$ ($p = .551$) & $-2.910$ [$-4.332, -1.487$] & $0.054$ ($p < .001^{***}$) & $-1.912$ [$-4.407, +0.584$] & $0.148$ ($p = .133$) \\
+\texttt{MARS} & $+1.251$ [$+0.199, +2.302$] & $3.493\times$ ($p = .020^{*}$) & $-2.660$ [$-4.078, -1.243$] & $0.070$ ($p < .001^{***}$) & $-10.271$ [$-13.968, -6.574$] & $<.001$ ($p < .001^{***}$) \\
+\texttt{SR-Operon} & $+1.443$ [$+0.392, +2.495$] & $4.235\times$ ($p = .007^{**}$) & $-4.703$ [$-6.126, -3.280$] & $0.009$ ($p < .001^{***}$) & $-9.456$ [$-12.835, -6.076$] & $<.001$ ($p < .001^{***}$) \\
+\texttt{Lasso} & $+2.846$ [$+1.794, +3.898$] & $17.22\times$ ($p < .001^{***}$) & $-5.305$ [$-6.721, -3.888$] & $0.005$ ($p < .001^{***}$) & $-10.271$ [$-13.968, -6.574$] & $<.001$ ($p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} & $+2.867$ [$+1.816, +3.919$] & $17.59\times$ ($p < .001^{***}$) & $-5.881$ [$-7.300, -4.461$] & $0.003$ ($p < .001^{***}$) & $-10.271$ [$-13.968, -6.574$] & $<.001$ ($p < .001^{***}$) \\
+\texttt{RandomForest} & $+2.901$ [$+1.849, +3.952$] & $18.19\times$ ($p < .001^{***}$) & $-5.490$ [$-6.906, -4.073$] & $0.004$ ($p < .001^{***}$) & $-10.271$ [$-13.968, -6.574$] & $<.001$ ($p < .001^{***}$) \\
+\texttt{GAM} & $+2.940$ [$+1.888, +3.991$] & $18.91\times$ ($p < .001^{***}$) & $-6.759$ [$-8.180, -5.337$] & $0.001$ ($p < .001^{***}$) & $-10.271$ [$-13.968, -6.574$] & $<.001$ ($p < .001^{***}$) \\
+\midrule
+Dataset / Task ($\hat{\sigma}_{\text{data}}$, $\mathrm{ICC}$) & \multicolumn{2}{c}{$0.852$ ($\mathrm{ICC} = 0.411$)} & \multicolumn{2}{c}{$1.214$ ($\mathrm{ICC} = 0.417$)} & \multicolumn{2}{c}{$4.879$ ($\mathrm{ICC} = 0.792$)} \\
+Dataset $\times$ Method ($\hat{\sigma}$, $\mathrm{ICC}$) & \multicolumn{2}{c}{$0.757$ ($\mathrm{ICC} = 0.324$)} & \multicolumn{2}{c}{$1.021$ ($\mathrm{ICC} = 0.295$)} & \multicolumn{2}{c}{$1.719$ ($\mathrm{ICC} = 0.098$)} \\
+Matched Seed ($\hat{\sigma}_{\text{seed}}$, $\mathrm{ICC}$) & \multicolumn{2}{c}{$0.036$ ($\mathrm{ICC} = 0.001$)} & \multicolumn{2}{c}{$0.136$ ($\mathrm{ICC} = 0.005$)} & \multicolumn{2}{c}{$<0.001$ ($\mathrm{ICC} < 0.001$)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:joint_glmm} and Figure~\ref{fig:glmm_contrasts}(d) synthesize all $4$ continuous tasks $\times$ $100$ seeds within Equation~\eqref{eq:glmm_joint}. Across all $9$ methods ($N = 3{,}600$ fits), universal \texttt{Symbolic-LBBNN} stays within \textbf{$1.039\times$ of the oracle error floor} ($\hat{\beta}_0 = +0.038$) and attains the highest explained-variance log-odds ($\hat{\eta}_0 = +7.529$) and strict exact discovery log-odds ($\hat{\eta}_0 = +6.497$). It achieves statistically significant out-of-sample $R^2$ log-odds gains over every competing symbolic, spline, tree, linear, and black-box baseline except \texttt{FBMS-BGNLM}: \texttt{MARS} ($\Delta\hat{\eta} = -2.660$, $p < .001$), \texttt{SR-PySR} ($\Delta\hat{\eta} = -2.910$, $\mathrm{OR}_{R^2} = 0.054$, $p < .001$), \texttt{SR-Operon} ($\Delta\hat{\eta} = -4.703$, $p < .001$), \texttt{Lasso} ($\Delta\hat{\eta} = -5.305$, $p < .001$), \texttt{RandomForest} ($\Delta\hat{\eta} = -5.490$, $p < .001$), \texttt{ReLU-LBBNN} ($\Delta\hat{\eta} = -5.881$, $p < .001$), and \texttt{GAM} ($\Delta\hat{\eta} = -6.759$, $p < .001$), alongside $3.49\times$ to $18.91\times$ relative RMSE reductions over non-\texttt{PySR}/\texttt{FBMS} baselines ($p \le .020$) and strictly superior exact discovery odds over every non-\texttt{FBMS}/\texttt{PySR} baseline ($p < .001$). Multicore parallel \texttt{FBMS-BGNLM} remains statistically tied in joint Beta $R^2$ ($p = .172^{\text{ns}}$), relative RMSE ($p = .592^{\text{ns}}$), strict exact discovery ($p = .853^{\text{ns}}$), and functional exact discovery ($+0.530$, $p = .726^{\text{ns}}$), while random-effects variance decomposition confirms that cross-regime variation accounts for $71.2\%$ of Beta $R^2$ variance ($\mathrm{ICC}_{\text{data}} = 0.417$, $\mathrm{ICC}_{\text{data:method}} = 0.295$) and $73.5\%$ of relative RMSE variance, with negligible matched-seed variance ($\mathrm{ICC}_{\text{seed}} \le 0.005$).
+
+\section{Discussion}
+\label{sec:discussion}
+
+By formulating continuous structural discovery across four distinct benchmark regimes within one universal configuration and a unified hierarchical GLMM evaluation framework, our results highlight three core methodological insights into neuro-symbolic Bayesian deep learning.
+
+First, embedding domain-safe symbolic primitives and logarithmic-exponential composition pathways inside an input-skip LBBNN trained with \textbf{pure LRT and a single shared slab prior} bridges continuous gradient optimization and BGNLM-style Bayesian structural selection without requiring Concrete temperature schedules or layer-by-layer hyperparameter tuning. When an exact domain primitive is present in a discrete grammar (such as $\texttt{troot}$ on Kepler or $\sin(\pi x)$ on Friedman \#1) and a well-matched coefficient prior is chosen, multicore parallel GMJMCMC (\texttt{FBMS}; \citealp{hubin2021bgnlm, frommlet2025fbms}) is highly competitive; however, discrete recovery depends strongly on having the right primitive and beta prior (Appendix~\ref{app:fbms_priors}), and unconstrained BMA over rich transform banks risks severe test-set extrapolation spikes on observational data. By contrast, \texttt{Symbolic-LBBNN}'s $\sigma_{\text{clog}} \to \sigma_{\exp}$ pathway generalizes Bayesian Fractional Polynomials \citep{hubin2023fractional} smoothly via Equation~\eqref{eq:clog_exp_pathway} without pre-specifying cube-root primitives, while unified top-down Laplace pruning inside $\mathcal{M}_{\text{MPM}}$ prevents extrapolation blowup completely.
+
+Second, our matched 10-seed ablation (Table~\ref{tab:ablation_c0}) and 400-seed comparisons demonstrate why \textbf{pure LRT + immediate KL warmup + logit preconditioning} in Phase~I and \textbf{unified pruning + conditional MAP Farey snapping} in Phase~II form an indivisible pipeline \citep{hubin2024sparse}. Pure LRT eliminates the stochastic Concrete indicator variance-hedging that previously inflated Phase~I graphs while decoupled $2.5\times$ logit learning rates overcome the vanishing sigmoid Jacobian so dead edges cross $\alpha < 0.5$ cleanly under \texttt{burnin\_frac} $= 0.0$. Yet Phase~I variational learning still leaves multi-path co-adaptations and minor variational exponent bias (mirroring the $\ell_1$ exponent shrinkage seen even when \texttt{Lasso} is granted an oracle log-response transform in Appendix~\ref{app:log_lasso}). Top-down Laplace pruning collapses MPM edge redundancy under the exact same $\sigma_w = 5.0$ prior, and bottom-up conditional MAP Farey snapping across \textbf{every} hidden layer---evaluating neuron-joint hypotheses $(1/3, 2/3)$ alongside joint sibling refitting to bypass intermediate collinear deviance ridges---boosts Synthetic Kepler exact law discovery to \textbf{$99.0\%$} ($L_1$ median error $2.98 \times 10^{-8}$) and 3-layer Friedman strict exact discovery from $0.0\%$ to \textbf{$63.0\%$} ($76.0\%$ functional exact).
+
+Third, our $100$-seed uncertainty calibration audit (Table~\ref{tab:uq_calibration}) confirms that coupling Jeffreys variance profiling with conjugate Student-$t_{\nu_r}$ readout posteriors over $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ delivers sharp, nominally calibrated $95\%$ prediction intervals ($94.8\%$, $94.9\%$, $94.6\%$ across simulated systems and $97.2\%$ on observational NASA exoplanets), while clearly revealing where fixed-feature conditioning under-propagates uncertainty ($76.3\%$ epistemic mean CI coverage on deep continuous Friedman networks).
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+Several limitations warrant discussion. First, as shown in our UQ audit (Table~\ref{tab:uq_calibration}), conjugate readout covariance $\bm{V}_r = \hat{\sigma}_{\epsilon,r}^2 \bm{\Lambda}_r^{-1}$ treats snapped or fitted inner-layer parameters $\hat{\bm{w}}^{(1:L-1)}$ as point estimates once Phase~II concludes. When inner hidden layers retain unsnapped continuous weights---such as affine phase and centering scales inside $\sigma_{\sin}$ or $\sigma_{\text{sq}}$ on Friedman \#1---epistemic mean confidence intervals become mildly optimistic ($76.3\%$ empirical $95\%$ coverage vs.\ $94.6\%$ predictive interval coverage). Propagating the full subnetwork Hessian $\bm{H}_{\mathcal{M}}^{-1}$ via delta-method or Laplace sampling resolves this gap when mean-function uncertainty is of primary interest.
+
+Second, although Phase~I variational learning scales linearly with mini-batch size and layer width, Phase~II Laplace post-training and conditional L-BFGS re-polishing operate on the full training design matrix of surviving active paths in $\mathcal{M}_{\text{MPM}}$. For datasets with hundreds of thousands of observations or wide unpruned MPM subgraphs, full-batch L-BFGS and repeated $\bm{\Phi}_r^\top \bm{\Phi}_r$ inversions incur higher compute overhead (averaging $267\text{--}488\,\text{s}$ per multi-start seed here) unless accelerated by stochastic second-order or Kronecker-factored Laplace approximations.
+
+Finally, our architecture assumes sufficient operator capacity and compositional depth per hidden layer is allocated prior to training (e.g., three hidden layers for $\sigma_{\text{clog}} \to \sigma_{\exp} \to \sigma_{\sin}$ on Friedman \#1). If an essential primitive or compositional hop is omitted, the network approximates the missing structure via alternative skip or polynomial combinations, trading closed-form exactness for predictive fit.
+
+\subsection{Future work}
+\label{sec:future}
+
+Four natural extensions follow from our findings. First, integrating discrete Boolean logic gates ($\sigma_{\text{and}}, \sigma_{\text{or}}$) paired with symmetric bimodal Gaussian mixture slab priors at $\{-1, +1\}$ (which cannot rely directly on standard LRT due to non-Gaussian literal polarity projections $\tanh(\kappa w)$) alongside pure-LRT continuous layers would unify discrete rule learning and continuous physical discovery under a single hybrid variational-and-Laplace pipeline. Second, incorporating multiplicative normalizing flows \citep{skaaret2024flows} into the symbolic variational posterior could capture posterior correlations between competing parameterizations (such as scaling ridges between inner exponents and readout multipliers) directly during Phase~I. Third, extending multi-output discovery beyond autonomous ODEs to spatio-temporal partial differential equations (PDEs) and partially observed stochastic differential equations (SDEs), building on \citet{hubin2025bgnlm}, would enable differentiable discovery of physical conservation and diffusion laws. Fourth, advancing Phase~II post-training via joint subnetwork-level Hamiltonian Monte Carlo or multi-mode Laplace ensembling over the top-$K$ active-path submodels would propagate full inner-layer parameter and multi-model structural uncertainty.
+
+\subsection{Conclusion}
+\label{sec:conclusion}
+
+We have introduced Neuro-Symbolic Input-Skip Latent Binary Bayesian Neural Networks (\texttt{Symbolic-LBBNN}) under pure-LRT single-prior inference, a Bayesian deep learning framework that embeds domain-safe symbolic primitives, $\sigma_{\text{clog}} \to \sigma_{\exp}$ fractional power-law pathways, and complexity-penalized spike-and-slab priors into an input-skip architecture sharing one universal Gaussian slab prior ($\sigma_w = 5.0$). By replacing Concrete gate sampling with low-variance pure LRT, immediate linear KL warmup, and decoupled $2.5\times$ logit preconditioning in Phase~I, followed by strictly nested unified top-down Laplace pruning, bottom-up conditional MAP Farey snapping across every hidden layer, and conjugate Student-$t_{\nu_r}$ readout posteriors in Phase~II, \texttt{Symbolic-LBBNN} achieves state-of-the-art accuracy, parsimony, and uncertainty calibration using one universal configuration across all benchmarks.
+
+Across 400 primary Monte Carlo replications (plus 160 matched ablation fits and a 100-seed Student-$t_{\nu_r}$ UQ audit), \texttt{Symbolic-LBBNN} recovers Synthetic Kepler's third law $a = c_G M_*^{1/3} T^{2/3}$ with $100\%$ support and $99.0\%$ exact rational law recovery (median $L_1$ exponent error $2.98 \times 10^{-8}$, $\mathrm{RMSE} = 0.0050$, $94.8\%$ $95\%$ PI coverage); achieves the lowest held-out test error of any tested method on the observational NASA Exoplanet Archive ($0.0187\,\text{AU}$, $R^2 = 1.0000$, $1.35\times\text{--}194\times$ lower Gamma RMSE than competing baselines, $66.0\%$ exact zero-confounder law recovery, $97.2\%$ $95\%$ PI coverage); compresses 3-layer Friedman \#1 by $97.5\%$ down to $11.48$ active edges and $3.48$ additive terms ($98.0\%$ exact support, $63.0\%$ strict and $76.0\%$ functional exact equation discovery, $\mathrm{RMSE} = 1.0334$, $94.6\%$ $95\%$ PI coverage); and jointly discovers the complete 3D R\"ossler--Lorenz ODE system ($q = 3$) in $100\%$ of seeds at the $\sigma = 0.050$ oracle floor ($7.37$ terms, $\mathrm{RMSE} = 0.0501$, $94.9\%$ $95\%$ PI coverage). Together, these results establish pure-LRT single-prior \texttt{Symbolic-LBBNN} as a principled, tuning-free foundation for symbolic scientific discovery and calibrated uncertainty quantification.
+
+\clearpage
+\appendix
+
+\section{Sensitivity of Parallel GMJMCMC (\texttt{FBMS}) to Coefficient Priors}
+\label{app:fbms_priors}
+
+Because transdimensional Markov chain Monte Carlo model selection depends jointly on evolutionary proposal diversity and the marginal likelihood Bayes factors induced by coefficient priors \citep{frommlet2025fbms}, Table~\ref{tab:fbms_prior_sensitivity} reports an extensive cluster-scale ablation of multicore parallel GMJMCMC (\texttt{FBMS::fbms(..., method = "gmjmcmc.parallel")}) across $10$ general Gaussian $\beta$-priors ($R = 40, P = 30$) on the three continuous univariate benchmarks ($2{,}989$ completed fits out of $3{,}000$ scheduled runs).
+
+\begin{table}[htbp]
+\centering
+\caption{Full prior ablation for parallel GMJMCMC (\texttt{FBMS-BGNLM}, native BMA predictions) across $M = 100$ seeds per continuous univariate benchmark (server disk-quota truncation left $n=98, 96, 95$ seeds on Friedman \#1 for \texttt{robust}, \texttt{intrinsic}, and \texttt{hyper-g-laplace}). Both Mean (SD) and Median [IQR] Test RMSE are reported, exposing BMA exponential extrapolation spikes on the NASA Exoplanet Archive.}
+\label{tab:fbms_prior_sensitivity}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+Prior Key & Benchmark Specification & Key Recovery & Var FPR & Terms & Mean RMSE (SD) & Median [IQR] \\
+\midrule
+\multicolumn{7}{l}{\textbf{Task 1: Synthetic Kepler's Third Law} (\texttt{FBMS-BGNLM}, $p = 10, \sigma = 0.005$; Key Rec = Support / Exact Law)} \\
+\texttt{zs\_null} & Zellner--Siow null Cauchy mixture & 1.000 / \textbf{1.000} & 0.000 & 1.00 (0.00) & 0.0050 (0.0003) & 0.0050 [0.0003] \\
+\texttt{eb\_local} & Local Empirical Bayes $g$-prior & 1.000 / 0.980 & 0.000 & 1.03 (0.22) & 0.0050 (0.0003) & 0.0050 [0.0003] \\
+\texttt{g\_prior\_n} & Zellner $g$-prior ($g = n = 400$) & 1.000 / 0.890 & 0.000 & 1.22 (0.63) & 0.0051 (0.0003) & 0.0051 [0.0003] \\
+\texttt{jbic\_unknown} & Jeffreys-BIC (unknown $\sigma^2$) & 0.860 / 0.850 & 0.017 & 1.15 (0.36) & 0.0050 (0.0003) & 0.0050 [0.0003] \\
+\texttt{jbic\_known\_var} & Jeffreys-BIC ($\sigma^2 = 2.5\times 10^{-5}$ known) & 0.930 / 0.330 & 0.009 & 2.83 (1.91) & 0.0051 (0.0003) & 0.0051 [0.0003] \\
+\texttt{g\_prior\_def} & Zellner $g$-prior ($g = \min(p^2, n) = 100$) & 1.000 / 0.030 & 0.000 & 2.94 (0.34) & 0.0056 (0.0003) & 0.0056 [0.0004] \\
+\texttt{robust} & Bayarri Robust prior & 0.280 / 0.270 & 0.138 & 2.35 (1.17) & 0.0050 (0.0003) & 0.0050 [0.0003] \\
+\texttt{intrinsic} & Intrinsic prior & 0.310 / 0.280 & 0.136 & 2.34 (1.22) & 0.0050 (0.0003) & 0.0050 [0.0003] \\
+\texttt{zs\_full} & Zellner--Siow full mixture (null collapse) & 0.000 / 0.000 & 0.000 & 0.00 (0.00) & 0.4383 (0.0188) & 0.4396 [0.0201] \\
+\texttt{hyper\_g\_laplace} & Hyper-$g$ Laplace (null collapse) & 0.000 / 0.000 & 0.000 & 0.00 (0.00) & 0.4408 (0.0188) & 0.4419 [0.0193] \\
+\midrule
+\multicolumn{7}{l}{\textbf{Task 2: NASA Exoplanet Archive} (\texttt{FBMS-BGNLM}, $n = 939, p = 8$; Key Rec = Support / Exact Law)} \\
+\texttt{g\_prior\_def} & Zellner $g$-prior ($g = \min(p^2, n)$) & 0.880 / 0.620 & 0.013 & 1.54 (0.77) & 0.0610 (0.0829) & 0.0228 [0.0529] \\
+\texttt{g\_prior\_n} & Zellner $g$-prior ($g = n$) & \textbf{0.990} / \textbf{0.730} & 0.003 & 1.28 (0.47) & 983.05 ($4$ outliers) & \textbf{0.0203} [0.0132] \\
+\texttt{eb\_local} & Local Empirical Bayes $g$-prior & 0.580 / 0.370 & 0.130 & 3.78 (3.06) & \textbf{0.0480} (0.1195) & 0.0216 [0.0120] \\
+\texttt{zs\_null} & Zellner--Siow null Cauchy mixture & 0.560 / 0.280 & 0.128 & 4.00 (3.01) & 36.354 (outliers) & 0.0231 [0.0114] \\
+\texttt{jbic\_unknown} & Jeffreys-BIC (unknown $\sigma^2$) & 0.380 / 0.140 & 0.187 & 5.66 (3.75) & 19.595 (outliers) & 0.0247 [0.0251] \\
+\texttt{robust} & Bayarri Robust prior & 0.080 / 0.000 & 0.397 & 10.48 (3.49) & $2.37\!\times\!10^4$ & 0.0318 [0.0502] \\
+\texttt{intrinsic} & Intrinsic prior & 0.030 / 0.000 & 0.397 & 10.58 (3.48) & 386.63 & 0.0336 [0.1710] \\
+\texttt{zs\_full} & Zellner--Siow full mixture (null collapse) & 0.000 / 0.000 & 0.000 & 0.00 (0.00) & Overflow & 3.7629 [2.9429] \\
+\texttt{hyper\_g\_laplace} & Hyper-$g$ Laplace (null collapse) & 0.000 / 0.000 & 0.000 & 0.00 (0.00) & 3.5419 & 3.3184 [1.7367] \\
+\midrule
+\multicolumn{7}{l}{\textbf{Task 3: Friedman \#1 Nonlinear Benchmark} (\texttt{FBMS-BGNLM}, $p = 10, \sigma = 1.000$; Key Rec = Exact Support)} \\
+\texttt{jbic\_known\_var} & Jeffreys-BIC ($\sigma^2 = 1.0$ known) & \textbf{1.000} & 0.000 & 4.48 (0.56) & \textbf{1.0120} (0.0409) & 1.0097 [0.0632] \\
+\texttt{g\_prior\_n} & Zellner $g$-prior ($g = n = 500$) & \textbf{1.000} & 0.000 & 4.52 (0.58) & 1.0138 (0.0461) & 1.0074 [0.0626] \\
+\texttt{zs\_null} & Zellner--Siow null Cauchy mixture & \textbf{1.000} & 0.000 & 4.55 (0.64) & 1.0150 (0.0453) & 1.0135 [0.0628] \\
+\texttt{g\_prior\_def} & Zellner $g$-prior ($g = \min(p^2, n) = 100$) & 0.980 & 0.002 & 4.53 (0.61) & 1.0140 (0.0413) & 1.0155 [0.0592] \\
+\texttt{jbic\_unknown} & Jeffreys-BIC (unknown $\sigma^2$) & 0.960 & 0.004 & 4.52 (0.70) & 1.0142 (0.0499) & 1.0123 [0.0579] \\
+\texttt{eb\_local} & Local Empirical Bayes $g$-prior & 0.980 & 0.000 & 4.52 (0.72) & 1.0154 (0.0410) & 1.0154 [0.0617] \\
+\texttt{robust} & Bayarri Robust prior ($n=98$) & 0.612 & 0.088 & 5.30 (1.05) & 1.0131 (0.0413) & 1.0148 [0.0613] \\
+\texttt{intrinsic} & Intrinsic prior ($n=96$) & 0.604 & 0.096 & 5.41 (0.97) & 1.0128 (0.0410) & 1.0133 [0.0576] \\
+\texttt{zs\_full} & Zellner--Siow full mixture (null collapse) & 0.000 & 0.000 & 0.00 (0.00) & 4.6877 (0.1525) & 4.6824 [0.2121] \\
+\texttt{hyper\_g\_laplace} & Hyper-$g$ Laplace (null collapse, $n=95$) & 0.000 & 0.000 & 0.00 (0.00) & 4.7093 (0.1491) & 4.7044 [0.2085] \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Three systematic findings emerge from Table~\ref{tab:fbms_prior_sensitivity}:
+\begin{enumerate}
+  \item \textbf{Complexity Penalty Calibration on Collinear Powers:} Under \texttt{g\_prior\_def} ($g = \min(p^2, n) = 100$), \texttt{FBMS-BGNLM} retains $2.94$ terms on Synthetic Kepler ($3\%$ exact single-term law recovery) because $g = 100 < n = 400$ under-penalizes linear main effects $M_*$ and $T$ alongside $\mathrm{troot}(M_* T^2)$. Increasing $g$ to $n$ (\texttt{g\_prior\_n}) raises exact law recovery to $89\%$ on Synthetic Kepler and to $73\%$ ($99\%$ support recovery) on the NASA Exoplanet Archive. Similarly, fixing $\sigma^2 = 2.5\times 10^{-5}$ in \texttt{jbic\_known\_var} makes tiny residual noise statistically significant on Kepler ($33\%$ exact law, $2.83$ terms), whereas profile-likelihood \texttt{jbic\_unknown} preserves sparsity ($85\%$ exact law).
+  \item \textbf{BMA Extrapolation Tail Sensitivity:} On the heavy-tailed NASA Exoplanet Archive using the JCS Example~1.4 transform library ($\texttt{exp\_dbl}$, $\texttt{to3}$), small posterior model weights on exponential or cubic nuisance features cause severe held-out test-set spikes under \texttt{g\_prior\_n} ($4$ outlier splits, arithmetic mean $983.05\,\text{AU}$ despite median $0.0203\,\text{AU}$) and \texttt{zs\_null} (mean $36.35\,\text{AU}$), whereas \texttt{g\_prior\_def} and \texttt{eb\_local} stay finite across all $100$ splits.
+  \item \textbf{Null Collapse and Over-Selection Failure Modes:} \texttt{zs\_full} and \texttt{hyper\_g\_laplace} degenerate to the intercept-only null model across all three continuous benchmarks under BAS default parameterization, while \texttt{robust} and \texttt{intrinsic} over-select nuisance covariates across all three tasks ($\mathrm{FPR} \in [0.088, 0.397]$).
+\end{enumerate}
+
+\section{Reference Comparison with Oracle Log-Response Regression (\texttt{Log-Lasso})}
+\label{app:log_lasso}
+
+Because the main empirical comparisons in Section~\ref{sec:experiments} fix the target response $y_i$ without oracle response transformations ($y_i \mapsto \log y_i$), we report here for reference the performance of \texttt{Log-Lasso} ($\log y_i \sim \sum_{k=1}^p w_k \log x_{ik}$, tuned via $5$-fold cross-validated $\lambda_{\text{1se}}$ in \texttt{glmnet} and exponentiated back to $y$-space on the held-out test split). Transforming both response and covariates reduces Kepler's third law into an exact linear additive regression problem $\log a_i = \frac{1}{3} \log M_{*,i} + \frac{2}{3} \log T_i$, granting \texttt{Log-Lasso} structural knowledge unavailable to methods operating on fixed $y_i$.
+
+\begin{table}[htbp]
+\centering
+\caption{Archived $100$-seed performance (Mean and SD) of oracle log-response \texttt{Log-Lasso} on Synthetic Kepler and the NASA Exoplanet Archive compared against fixed-$y$ \texttt{Lasso} and universal \texttt{Symbolic-LBBNN} (\texttt{C0}).}
+\label{tab:log_lasso_ref}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Benchmark & Method & Support Rec & Exact Law & Exponent Error & Var FPR & Active Terms & Test RMSE \\
+\midrule
+Synthetic Kepler & \texttt{Symbolic-LBBNN} (fixed $y$, \texttt{C0}) & 1.000 (0.000) & 0.990 (0.100) & 0.0000 (0.0001) & 0.000 (0.000) & 1.00 (0.00) & 0.0050 (0.0003) \\
+Synthetic Kepler & \texttt{Log-Lasso} (oracle $\log y$) & 1.000 (0.000) & 0.000 (0.000) & 0.0296 (0.0013) & 0.000 (0.000) & 2.00 (0.00) & 0.0147 (0.0011) \\
+Synthetic Kepler & \texttt{Lasso} (fixed $y$) & 0.980 (0.141) & 0.000 (0.000) & --- & 0.002 (0.018) & 2.02 (0.14) & 0.0686 (0.0042) \\
+\midrule
+NASA Exoplanets & \texttt{Symbolic-LBBNN} (fixed $y$, \texttt{C0})$^{\dagger}$ & 0.670 (0.473) & 0.660 (0.476) & 0.0426 (0.0761) & 0.068 (0.106) & 1.49 (0.85) & 0.0187 (0.0071) \\
+NASA Exoplanets & \texttt{Log-Lasso} (oracle $\log y$) & 1.000 (0.000) & 0.000 (0.000) & 0.0704 (0.0087) & 0.000 (0.000) & 2.00 (0.00) & 0.3489 (0.1705) \\
+NASA Exoplanets & \texttt{Lasso} (fixed $y$) & 0.000 (0.000) & 0.000 (0.000) & --- & 0.020 (0.054) & 1.12 (0.33) & 1.2137 (0.1931) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$Conditional on recovered zero-confounder splits ($n = 66$), \texttt{Symbolic-LBBNN} achieves exponent error $0.0044 \pm 0.0011$ and $\mathrm{RMSE} = 0.0180\,\text{AU}$; overall median test RMSE is $0.0177\,\text{AU}$.}
+\end{table}
+
+Table~\ref{tab:log_lasso_ref} confirms two key findings. First, whereas standard fixed-$y$ \texttt{Lasso} achieves $0\%$ support recovery on the NASA Exoplanet Archive ($1.2137\,\text{AU}$) because $M_*$ is masked by nonlinear interactions across four orders of magnitude in orbital period, transforming $y_i \mapsto \log y_i$ elevates support recovery to $100\%$. Second, even with exact log-response linearization, the $\ell_1$ penalty induces systematic exponent shrinkage ($L_1$ error $0.0296$ on synthetic Kepler and $0.0704$ on NASA Exoplanets), yielding $0\%$ exact law recovery and amplifying held-out prediction error ($2.94\times$ on Synthetic Kepler and $18.66\times$ mean RMSE on NASA Exoplanets relative to fixed-$y$ \texttt{Symbolic-LBBNN} \texttt{C0}) without Bayesian Laplace post-training and rational reduction.
+
+\input{appendix_d_glmm_tables_continuous.tex}
+\clearpage
+
+\bibliographystyle{apalike}
+\begin{thebibliography}{99}
+
+\bibitem[Barbieri and Berger, 2004]{barbieri2004optimal}
+Barbieri, M.~M. and Berger, J.~O. (2004).
+\newblock Optimal predictive model selection.
+\newblock {\em The Annals of Statistics}, 32(3):870--897.
+
+\bibitem[Brooks et~al., 2017]{brooks2017glmmtmb}
+Brooks, M.~E., Kristensen, K., van Benthem, K.~J., Magnusson, A., Berg, C.~W., Nielsen, A., Skaug, H.~J., M{\"a}chler, M., and Bolker, B.~M. (2017).
+\newblock \texttt{glmmTMB} balances speed and flexibility among packages for zero-inflated generalized linear mixed modeling.
+\newblock {\em The R Journal}, 9(2):378--400.
+
+\bibitem[Burlacu et~al., 2020]{burlacu2020operon}
+Burlacu, B., Kronberger, G., and Kommenda, M. (2020).
+\newblock Operon C++: An efficient genetic programming framework for symbolic regression.
+\newblock In {\em Proceedings of the 2020 Genetic and Evolutionary Computation Conference Companion (GECCO '20)}, pages 1562--1570.
+
+\bibitem[Cranmer, 2023]{cranmer2023interpretable}
+Cranmer, M. (2023).
+\newblock Interpretable machine learning for science with {PySR} and {SymbolicRegression.jl}.
+\newblock {\em arXiv preprint arXiv:2305.01582}.
+
+\bibitem[Friedman, 1991]{friedman1991multivariate}
+Friedman, J.~H. (1991).
+\newblock Multivariate adaptive regression splines.
+\newblock {\em The Annals of Statistics}, 19(1):1--67.
+
+\bibitem[Friedman et~al., 2010]{friedman2010regularization}
+Friedman, J., Hastie, T., and Tibshirani, R. (2010).
+\newblock Regularization paths for generalized linear models via coordinate descent.
+\newblock {\em Journal of Statistical Software}, 33(1):1--22.
+
+\bibitem[Frommlet et~al., 2026]{frommlet2025fbms}
+Frommlet, F., Hubin, A., Lachmann, J., and Storvik, G. (2026).
+\newblock \texttt{FBMS}: An {R} package for flexible {B}ayesian model selection and averaging with nonlinear models.
+\newblock {\em Journal of Computational Science}, 100:102947.
+\newblock \texttt{doi:10.1016/j.jocs.2026.102947}.
+
+\bibitem[Gelman et~al., 2013]{gelman2013bayesian}
+Gelman, A., Carlin, J.~B., Stern, H.~S., Dunson, D.~B., Vehtari, A., and Rubin, D.~B. (2013).
+\newblock {\em Bayesian Data Analysis}.
+\newblock Chapman and Hall/CRC, 3rd edition.
+
+\bibitem[H{\o}yheim et~al., 2026]{skaaret2024input}
+H{\o}yheim, E., Skaaret-Lund, L., S{\ae}b{\o}, S., and Hubin, A. (2026).
+\newblock Explainable {B}ayesian deep learning through input-skip latent binary {B}ayesian neural networks.
+\newblock {\em Journal of Artificial Intelligence Research}, 86:1--42.
+\newblock \texttt{doi:10.1613/jair.1.20433}.
+
+\bibitem[Hubin, 2025]{hubin2025bgnlm}
+Hubin, A. (2025).
+\newblock Bayesian generalized nonlinear models offer basis-free {SINDy} with model uncertainty.
+\newblock In {\em Proceedings of the 39th International Workshop on Statistical Modelling (IWSM)}, \texttt{arXiv:2507.06776}.
+
+\bibitem[Hubin, 2026]{hubin2026symbolicrepo}
+Hubin, A. (2026).
+\newblock \texttt{Symbolic-LBBNN}: Neuro-symbolic input-skip latent binary {B}ayesian neural networks ({R} package and reproducible benchmark repository).
+\newblock GitHub repository, \url{https://github.com/LarsELund/LBBNN/tree/feature/symbolic-bgnlm-lbbnn}.
+
+\bibitem[Hubin et~al., 2023]{hubin2023fractional}
+Hubin, A., Heinze, G., and De~Bin, R. (2023).
+\newblock Fractional polynomials models as special cases of {B}ayesian generalized nonlinear models.
+\newblock {\em arXiv preprint arXiv:2305.15903}.
+
+\bibitem[Hubin et~al., 2020]{hubin2020bayesian}
+Hubin, A., Storvik, G., and Frommlet, F. (2020).
+\newblock A novel algorithmic approach to {B}ayesian logic regression (with discussion).
+\newblock {\em Bayesian Analysis}, 15(1):263--290.
+
+\bibitem[Hubin et~al., 2021a]{hubin2021bgnlm}
+Hubin, A., Storvik, G., and Frommlet, F. (2021a).
+\newblock Deep {B}ayesian regression models.
+\newblock {\em Journal of Artificial Intelligence Research}, 72:901--942.
+
+\bibitem[Hubin et~al., 2021b]{hubin2021emjmcmc}
+Hubin, A., Storvik, G., and Frommlet, F. (2021b).
+\newblock \texttt{EMJMCMC}: Evolutionary Mode Jumping {M}arkov Chain {M}onte {C}arlo.
+\newblock Comprehensive {R} Archive Network (CRAN), \url{https://CRAN.R-project.org/package=EMJMCMC}.
+
+\bibitem[Hubin and Storvik, 2018]{hubin2018mode}
+Hubin, A. and Storvik, G. (2018).
+\newblock Mode jumping {MCMC} for {B}ayesian variable selection in {GLMM}.
+\newblock {\em Computational Statistics \& Data Analysis}, 127:281--297.
+
+\bibitem[Hubin and Storvik, 2024]{hubin2024sparse}
+Hubin, A. and Storvik, G. (2024).
+\newblock Sparse {B}ayesian neural networks: Bridging model and parameter uncertainty through scalable variational inference.
+\newblock {\em Mathematics}, 12(6):788, 1--28.
+\newblock \texttt{doi:10.3390/math12060788}.
+
+\bibitem[Kass and Raftery, 1995]{kass1995bayes}
+Kass, R.~E. and Raftery, A.~E. (1995).
+\newblock Bayes factors.
+\newblock {\em Journal of the American Statistical Association}, 90(430):773--795.
+
+\bibitem[Kim et~al., 2020]{kim2020integration}
+Kim, S., Lu, P.~Y., Mukherjee, S., Gilbert, M., Jing, L., {\v{C}}eperi{\'c}, V., and Solja{\v{c}}i{\'c}, M. (2020).
+\newblock Integration of neural network-based symbolic regression in deep learning for scientific discovery.
+\newblock {\em IEEE Transactions on Neural Networks and Learning Systems}, 32(9):4166--4177.
+
+\bibitem[Kingma et~al., 2015]{kingma2015variational}
+Kingma, D.~P., Salimans, T., and Welling, M. (2015).
+\newblock Variational dropout and the local reparameterization trick.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~28.
+
+\bibitem[Koza, 1992]{koza1992genetic}
+Koza, J.~R. (1992).
+\newblock {\em Genetic Programming: On the Programming of Computers by Means of Natural Selection}.
+\newblock MIT Press, Cambridge, MA.
+
+\bibitem[La~Cava et~al., 2021]{la2021contemporary}
+La~Cava, W., Orzechowski, P., Burlacu, B., de~Fran{\c{c}}a, F.~O., Virgolin, M., Jin, Y., Kommenda, M., and Moore, J.~H. (2021).
+\newblock Contemporary symbolic regression methods and their relative performance.
+\newblock In {\em Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks}, volume~1.
+
+\bibitem[Maddison et~al., 2017]{maddison2016concrete}
+Maddison, C.~J., Mnih, A., and Teh, Y.~W. (2017).
+\newblock The {C}oncrete distribution: A continuous relaxation of discrete random variables.
+\newblock In {\em International Conference on Learning Representations (ICLR)}.
+
+\bibitem[Martius and Lampert, 2016]{martius2016extrapolation}
+Martius, G. and Lampert, C.~H. (2016).
+\newblock Extrapolation and learning equations.
+\newblock {\em arXiv preprint arXiv:1610.02995}.
+
+\bibitem[Royston and Altman, 1994]{royston1994regression}
+Royston, P. and Altman, D.~G. (1994).
+\newblock Regression using fractional polynomials of continuous covariates: Parsimonious parametric modelling.
+\newblock {\em Journal of the Royal Statistical Society: Series C (Applied Statistics)}, 43(3):429--467.
+
+\bibitem[Ruczinski et~al., 2003]{ruczinski2003logic}
+Ruczinski, I., Kooperberg, C., and LeBlanc, M. (2003).
+\newblock Logic regression.
+\newblock {\em Journal of Computational and Graphical Statistics}, 12(3):475--511.
+
+\bibitem[Rudin, 2019]{rudin2019stop}
+Rudin, C. (2019).
+\newblock Stop explaining black box machine learning models for high stakes decisions and use interpretable models instead.
+\newblock {\em Nature Machine Intelligence}, 1(5):206--215.
+
+\bibitem[Sahoo et~al., 2018]{sahoo2018learning}
+Sahoo, S.~S., Lampert, C.~H., and Martius, G. (2018).
+\newblock Learning equations for extrapolation and control.
+\newblock In {\em International Conference on Machine Learning (ICML)}, pages 4442--4450.
+
+\bibitem[Schwarz, 1978]{schwarz1978estimating}
+Schwarz, G. (1978).
+\newblock Estimating the dimension of a model.
+\newblock {\em The Annals of Statistics}, 6(2):461--464.
+
+\bibitem[Skaaret-Lund et~al., 2024]{skaaret2024flows}
+Skaaret-Lund, L., Storvik, G., and Hubin, A. (2024).
+\newblock Sparsifying {B}ayesian neural networks with latent binary variables and normalizing flows.
+\newblock {\em Transactions on Machine Learning Research (TMLR)}.
+
+\bibitem[Skaaret-Lund et~al., 2026]{skaaret2026lbbnn}
+Skaaret-Lund, L., H{\o}yheim, E., and Hubin, A. (2026).
+\newblock \texttt{LBBNN}: An {R} package for sparse and explainable {B}ayesian deep learning with latent binary {B}ayesian neural networks.
+\newblock {\em The R Journal}, 18(3).
+
+\bibitem[Sommerfelt and Hubin, 2024]{sommerfelt2024evolutionary}
+Sommerfelt, P.~S.~H. and Hubin, A. (2024).
+\newblock Evolutionary variational inference for {B}ayesian generalized nonlinear models.
+\newblock {\em Neural Computing and Applications}, 36(33):21023--21040.
+\newblock \texttt{doi:10.1007/s00521-024-10349-1}.
+
+\bibitem[Udrescu and Tegmark, 2020]{udrescu2020ai}
+Udrescu, S.-M. and Tegmark, M. (2020).
+\newblock {AI Feynman}: A physics-inspired method for symbolic regression.
+\newblock {\em Science Advances}, 6(16):eaay2631.
+
+\bibitem[Wood, 2017]{wood2017generalized}
+Wood, S.~N. (2017).
+\newblock {\em Generalized Additive Models: An Introduction with R}.
+\newblock Chapman and Hall/CRC, 2nd edition.
+
+\bibitem[Wright and Ziegler, 2017]{wright2017ranger}
+Wright, M.~N. and Ziegler, A. (2017).
+\newblock \texttt{ranger}: A fast implementation of random forests for high dimensional data in {C++} and {R}.
+\newblock {\em Journal of Statistical Software}, 77(1):1--17.
+
+\end{thebibliography}
+
+\end{document}

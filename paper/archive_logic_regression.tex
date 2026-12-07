@@ -1,0 +1,201 @@
+% ==============================================================================
+% ARCHIVE OF REMOVED BOOLEAN LOGIC REGRESSION & BIMODAL SLAB CONTENT
+% Extracted verbatim from user-edited draft (media_1796636286605_544adf0a.tex)
+% and paper/appendix_d_glmm_tables.tex (preserved on branch feature/symbolic-bgnlm-lbbnn
+% and annotated tag backup/v12-complete-with-logic) when focusing the manuscript
+% paper/symbolic_lbbnn_paper_continuous.tex on pure-LRT continuous symbolic discovery.
+% ==============================================================================
+
+% ------------------------------------------------------------------------------
+% 1. Abstract & Introduction Logic Clauses
+% ------------------------------------------------------------------------------
+\begin{abstract}[Archived Logic Summary]
+We introduce Neuro-Symbolic Input-Skip Latent Binary Bayesian Neural Networks (\texttt{Symbolic-LBBNN}), a differentiable Bayesian framework for discovering parsimonious closed-form algebraic equations, multivariate dynamical systems, and interpretable Boolean rules directly from noisy data. Our architecture replaces homogeneous piecewise-linear activations in input-skip LBBNNs with domain-safe symbolic primitives, logarithmic-exponential ($\sigma_{\text{clog}} \to \sigma_{\exp}$) pathways that parameterize multivariate fractional power laws continuously in exponent space, and differentiable product-t-norm logic gates. To enforce structural parsimony, we embed operator-complexity and depth penalties into the spike-and-slab inclusion priors and introduce a symmetric bimodal Gaussian mixture slab prior centered at $\{-1, +1\}$ that drives Boolean connections toward the $\{-1, +1\}$ literal modes during variational learning before polarizing them to exact positive and negated literals during post-training. ... In Boolean logic discovery, \texttt{Symbolic-LBBNN} achieves $100\%$ recovery of all three order-2 and order-3 positive and negated Boolean interactions ($99\%$ exact 3-clause match at the oracle noise floor).
+\end{abstract}
+
+% Introduction sentences archived:
+% Lastly, in discrete binary domains, Logic Regression (LR; \citealp{ruczinski2003logic}) constructs higher-order Boolean conjunctions and disjunctions of binary predictors via combinatorial search or sampling \citep{hubin2020bayesian} over logic trees, providing interpretable decision rules in QTL genetic association and clinical risk studies.
+%
+% Further, for Boolean logic gates, we introduce a symmetric bimodal Gaussian mixture slab prior centered at $\{-1, +1\}$ that repels active literal weights from zero toward positive ($X_k$) or negated ($\neg X_k$) states.
+
+% ------------------------------------------------------------------------------
+% 2. TikZ Boolean Logic Block (formerly inside fig:architecture)
+% ------------------------------------------------------------------------------
+% \node[opbox] (l1_bool) at (4.2, -0.55) {\textbf{$\sigma_{\text{and}}/\sigma_{\text{or}}$ (Logic Gates)}\\ \scriptsize bimodal slab $\pm 1$, $\tilde{x}\!\in\![0,1]$};
+% \node[opbox] (l2_rout) at (9.9, -1.15) {\textbf{$\sigma_{\text{id}}$ (Boolean / Linear)}\\ \scriptsize Boolean \& affine routing};
+% \draw[act] (x2.east) -- (l1_bool.west);
+% \draw[act] (l1_bool.east) -- (l2_rout.west);
+% \draw[act] (l2_rout.east) -- (out.210);
+% \draw[pruned] (xp.east) -- (l1_bool.205);
+
+% ------------------------------------------------------------------------------
+% 3. Section 2.2 Differentiable Conjunction and Disjunction Neurons
+% ------------------------------------------------------------------------------
+\subsection*{Archived Section 2.2 Extract: Boolean Conjunction and Disjunction Operators}
+
+Further, to unify continuous symbolic discovery with Bayesian Logic Regression \citep{ruczinski2003logic, hubin2020bayesian} over binary or continuous covariates under universal operator banks, we introduce differentiable conjunction ($\sigma_{\text{and}}$) and disjunction ($\sigma_{\text{or}}$) neurons. First, incoming features are projected into the unit interval via $\tilde{v}_{ik}^{(l-1)} = \operatorname{clamp}(\tilde{u}_{ik}^{(l-1)}, 0, 1)$, guaranteeing non-negative product factors even alongside unbounded continuous layers. Each weight-indicator pair $(\gamma_{jk}^{(l)}, w_{jk}^{(l)})$ then defines a literal inclusion gate $s_{jk}^{(l)} \in [0, 1]$ and a literal polarity projection $\ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)}) \in [0, 1]$:
+\begin{equation}
+\label{eq:literal_projection}
+\begin{aligned}
+s_{jk}^{(l)} &= \gamma_{jk}^{(l)} \tanh\!\left(\left|w_{jk}^{(l)}\right|\right), \\
+\ell_{jk}^{(l)}\!\left(\tilde{v}_{ik}^{(l-1)}\right) &= \frac{1 + \tanh\!\left(\kappa w_{jk}^{(l)}\right)}{2}\,\tilde{v}_{ik}^{(l-1)} + \frac{1 - \tanh\!\left(\kappa w_{jk}^{(l)}\right)}{2}\!\left(1 - \tilde{v}_{ik}^{(l-1)}\right),
+\end{aligned}
+\end{equation}
+where $\kappa$\footnote{$\kappa = 5.0$ in this paper with no loss of generality.} controls the sharpness of the continuous polarity transition. Replacing the linear pre-activation sum in Equation~\eqref{eq:layer_forward} with bias-free log-literal aggregation,
+\begin{equation}
+\label{eq:logic_preact}
+\begin{aligned}
+z_{ij,\text{and}}^{(l)} &= \sum_{k=1}^{d_{\text{in}}^{(l)}} \log\max\!\left(1 - s_{jk}^{(l)}\!\left(1 - \ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)})\right),\, \varepsilon\right), \\
+z_{ij,\text{or}}^{(l)} &= \sum_{k=1}^{d_{\text{in}}^{(l)}} \log\max\!\left(1 - s_{jk}^{(l)} \ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)}),\, \varepsilon\right),
+\end{aligned}
+\end{equation}
+the conjunction and disjunction primitives are defined as scalar activations $\sigma_{\text{and}}(z) = \exp(z)$ and $\sigma_{\text{or}}(z) = 1 - \exp(z)$ on $z \le 0$. Up to the stabilization floor $\varepsilon$, this yields the product t-norm conjunction and its De~Morgan probabilistic-sum disjunction:
+\begin{equation}
+\label{eq:logic_neurons}
+\begin{aligned}
+u_{ij,\text{and}}^{(l)} &= \sigma_{\text{and}}\!\left(z_{ij,\text{and}}^{(l)}\right) = \prod_{k=1}^{d_{\text{in}}^{(l)}} \left[1 - s_{jk}^{(l)}\!\left(1 - \ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)})\right)\right], \\
+u_{ij,\text{or}}^{(l)} &= \sigma_{\text{or}}\!\left(z_{ij,\text{or}}^{(l)}\right) = 1 - \prod_{k=1}^{d_{\text{in}}^{(l)}} \left[1 - s_{jk}^{(l)} \ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)})\right].
+\end{aligned}
+\end{equation}
+In the discrete Boolean limit, Equations~\eqref{eq:literal_projection}--\eqref{eq:logic_neurons} recover exact propositional logic: when $\gamma_{jk}^{(l)} \in \{0, 1\}$, when active weights take signed unit values $w_{jk}^{(l)} \in \{-1, +1\}$, the smooth projections in Equation~\eqref{eq:literal_projection} sharpen to the hard gate $s_{jk}^{(l)} = \gamma_{jk}^{(l)}$ and step polarity $\ell_{jk}^{(l)}(\tilde{v}_{ik}^{(l-1)}) = \mathbb{I}(w_{jk}^{(l)} > 0)\tilde{v}_{ik}^{(l-1)} + \mathbb{I}(w_{jk}^{(l)} < 0)(1 - \tilde{v}_{ik}^{(l-1)})$, the neurons $\sigma_{\text{and}}$ and $\sigma_{\text{or}}$ satisfy exact Boolean boundary conditions. Specifically, when an edge is inactive ($\gamma_{jk}^{(l)} = 0$), its gate vanishes ($s_{jk}^{(l)} = 0$), making the $k$-th multiplicative factor identically equal to $1$ in both $u_{ij,\text{and}}^{(l)}$ and $u_{ij,\text{or}}^{(l)}$. As a concrete two-variable example over binary inputs $x_{i1}, x_{i2} \in \{0, 1\}$, suppose $\gamma_{j1}^{(1)} = \gamma_{j2}^{(1)} = 1$ with $w_{j1}^{(1)} = +1$ and $w_{j2}^{(1)} = -1$, while $\gamma_{jk}^{(1)} = 0$ for all $k > 2$. Then $\ell_{j1}^{(1)}(x_{i1}) = x_{i1}$, $\ell_{j2}^{(1)}(x_{i2}) = 1 - x_{i2}$, and Equation~\eqref{eq:logic_neurons} evaluates to $u_{ij,\text{and}}^{(1)} = [1 - (1 - x_{i1})][1 - (1 - (1 - x_{i2}))] = x_{i1}(1 - x_{i2}) = x_{i1} \land \neg x_{i2}$, requiring no separate negation layer. Under the same weights, $u_{ij,\text{or}}^{(1)} = 1 - (1 - x_{i1})x_{i2} = x_{i1} \lor \neg x_{i2}$ (full truth-table verification for $\sigma_{\text{and}}$, $\sigma_{\text{or}}$, and literal negation is provided in Appendix~\ref{app:kl_derivation}).
+
+% ------------------------------------------------------------------------------
+% 4. Section 2.3 & 2.4 Bimodal Slab Prior, Concrete Pathwise VI, and Bimodal KL
+% ------------------------------------------------------------------------------
+\subsection*{Archived Section 2.3/2.4 Extract: Bimodal Slab Prior, Concrete Reparameterization & KL Bound}
+
+For Boolean logic gates ($\sigma_j^{(l)} \in \{\sigma_{\text{and}}, \sigma_{\text{or}}\}$), a unimodal zero-mean Gaussian slab concentrates maximum prior density at $w = 0$, shrinking active literal gates toward zero and blurring the literal polarity sign in Equation~\eqref{eq:literal_projection}. We therefore introduce a symmetric bimodal Gaussian mixture slab prior for all logic gate connections:
+\begin{equation}
+\label{eq:bimodal_slab}
+\begin{aligned}
+p_{\text{logic-slab}}\!\left(w_{jk}^{(l)}\right) &= \frac{1}{2}\,\mathcal{N}\!\left(w_{jk}^{(l)}; +1, \sigma_L^2\right) + \frac{1}{2}\,\mathcal{N}\!\left(w_{jk}^{(l)}; -1, \sigma_L^2\right) \\
+&= \frac{1}{\sqrt{2\pi\sigma_L^2}}\exp\!\left(-\frac{(w_{jk}^{(l)})^2 + 1}{2\sigma_L^2}\right)\cosh\!\left(\frac{w_{jk}^{(l)}}{\sigma_L^2}\right).
+\end{aligned}
+\end{equation}
+Choosing $\sigma_L$ overly small ($\sigma_L \ll 0.15$) elevates the inter-mode log-density barrier, trapping randomly initialized variational means in their initial sign orthant during early warmup. In this paper, we use $\sigma_L = 0.28$, which yields a high peak-to-valley density ratio while permitting polarity sign flips before annealing completes.
+
+Crucially, unlike standard ReLU/linear LBBNNs that collapse weight uncertainty onto Gaussian pre-activations via the Local Reparameterization Trick \citep{kingma2015variational, hubin2024sparse}, LRT is inapplicable to our neuro-symbolic logic neurons ($\sigma_{\text{and}}, \sigma_{\text{or}}$) because each weight $w_{jk}^{(l)}$ passes through the nonlinear mappings $\tanh(|w_{jk}^{(l)}|)$ and $\tanh(\kappa w_{jk}^{(l)})$ prior to cross-edge multiplicative aggregation in Equations~\eqref{eq:literal_projection}--\eqref{eq:logic_neurons}, yielding clearly non-Gaussian products. We therefore employ direct pathwise Gaussian weight reparameterization $w_{jk}^{(l)} = \mu_{jk}^{(l)} + s_{jk}^{(l)}\epsilon_{jk}^{(l)}$ ($\epsilon_{jk}^{(l)} \sim \mathcal{N}(0,1)$) paired with Concrete (Gumbel--Softmax) indicator relaxations $\tilde{\gamma}_{jk}^{(l)} \in (0, 1)$ at temperature $\tau(t)$ \citep{maddison2016concrete} uniformly across all heterogeneous layers.
+
+For every Boolean logic connection under the bimodal slab prior in Equation~\eqref{eq:bimodal_slab}, applying Jensen's inequality to the convex log-hyperbolic-cosine integral yields a closed-form analytical upper bound for the spike-and-slab KL divergence:
+\begin{equation}
+\label{eq:kl_bimodal}
+\begin{aligned}
+\mathrm{KL}_{\text{logic}}\!\left(\mu_{jk}^{(l)}, s_{jk}^{(l)}, \alpha_{jk}^{(l)}\right) &= \alpha_{jk}^{(l)}\!\left[\frac{1}{2}\log\!\left(\frac{\sigma_L^2}{s_{jk}^{2(l)}}\right) - \frac{1}{2} + \frac{s_{jk}^{2(l)} + (\mu_{jk}^{(l)})^2 + 1}{2\sigma_L^2} - \log\cosh\!\left(\frac{\mu_{jk}^{(l)}}{\sigma_L^2}\right)\right] \\
+&\quad + \mathrm{KL}_{\text{Bern}}\!\left(\alpha_{jk}^{(l)} \,\|\, \pi_{jk}^{(l)}\right).
+\end{aligned}
+\end{equation}
+During Phase II, active Boolean logic weights are polarized directly to their exact conditional bimodal slab modes $\hat{w}_{jk}^{(l)} = \operatorname{sign}(\mu_{jk}^{(l)}) \in \{-1, +1\}$ (and deterministic indicator gates in Equation~\eqref{eq:literal_projection}).
+
+% ------------------------------------------------------------------------------
+% 5. Archived Section 3.2: Bayesian Logic Regression Benchmark
+% ------------------------------------------------------------------------------
+\subsection{Bayesian logic regression}
+\label{sec:exp:logic}
+
+\subsubsection{Experimental design and baselines}
+To evaluate higher-order Boolean interaction and literal negation recovery in the presence of binary noise covariates, we adopt a simulation benchmark modeled after \citet{hubin2020bayesian}, modified to include an explicit negated conjunction $X_{i4} \land \neg X_{i5}$ alongside positive order-2 and order-3 conjunctions so that negation and De~Morgan equivalence are directly tested. For each Monte Carlo replication $s \in \{1, \dots, M\}$, we generate $n = 1{,}000$ training and $n_{\text{test}} = 500$ test observations across $p = 20$ independent binary covariates $X_{ik} \sim \mathrm{Bernoulli}(0.5)$ ($i = 1, \dots, n$; $k = 1, \dots, p$) from the data-generating mechanism
+\begin{equation}
+\label{eq:dgp_logic}
+Y_i = 1.0 + 1.5\,(X_{i1} \land X_{i2}) + 3.0\,(X_{i4} \land \neg X_{i5}) + 2.0\,(X_{i7} \land X_{i8} \land X_{i,11}) + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}(0, 0.5^2),
+\end{equation}
+where the remaining $13$ binary variables are pure noise covariates. We configure a single-hidden-layer Input-Skip \texttt{Symbolic-LBBNN} with sizes $(20, 12, 1)$ comprising $10$ differentiable $\sigma_{\text{and}}$ neurons and $2$ identity neurons under the bimodal logic slab prior ($\sigma_L = 0.28$, $\pi_0 = 0.15$, $\beta_{\text{depth}} = 0.4$, $\beta_{\text{comp}} = 0.3$, $350$ variational epochs, and $100$ post-training epochs). We compare \texttt{Symbolic-LBBNN} against five baselines: multicore parallel transdimensional MCMC Bayesian Logic Regression via GMJMCMC in \texttt{FBMS} (\texttt{FBMS-BLR}; \citealp{hubin2020bayesian, frommlet2025fbms}, \texttt{gmjmcmc.parallel} with $R_{\text{chains}} = 40$ parallel chains, population size $P_{\text{pop}} = 25$, initial/final iterations $N_{\text{init}} = 500$ and $N_{\text{final}} = 2000$, maximum depth $L_{\text{max}} = 15$, negation transforms, MPM structural extraction, and native BMA predictions under its top-performing custom truncated compound confluent hypergeometric prior \texttt{custom\_logic\_tcch} from Section~5.2 of \citealp{frommlet2025fbms}; full $12$-prior sensitivity in Appendix~\ref{app:fbms_priors}); simulated annealing Logic Regression (\texttt{LogicReg}; \citealp{ruczinski2003logic}) with BIC model selection across candidate tree-leaf configurations; cross-validated Lasso on all main effects and $\binom{20}{2}$ pairwise positive and negated conjunctions (\texttt{Lasso-Interactions}; \citealp{friedman2010regularization}); permutation-importance Random Forests (\texttt{RandomForest}; \citealp{wright2017ranger}); and a standard piecewise-linear \texttt{ReLU-LBBNN}.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_logic_regression.pdf}
+  \caption{Bayesian Logic Regression benchmark results across $M = 100$ Monte Carlo replications for \texttt{Symbolic-LBBNN}. (a) Empirical recovery rates (point estimates and exact $95\%$ Clopper--Pearson confidence intervals) for the order-2 conjunction $X_1 \land X_2$, the negated conjunction $X_4 \land \neg X_5$, the order-3 conjunction $X_7 \land X_8 \land X_{11}$, exact simultaneous 3-clause recovery, and zero-false-positive runs. (b) Distribution of held-out test set RMSE ($n_{\text{test}} = 500$) stratified by exact 3-clause recovery ($99\%$ of seeds) versus partial/sub-clause inclusion ($1\%$, Seed 12 retaining one weak linear skip covariate), showing subgroup means $\pm 95\%$ confidence intervals against the oracle noise floor $\sigma = 0.500$.}
+  \label{fig:logic_results}
+\end{figure}
+
+\begin{table}[t!]
+\centering
+\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and Wald $p$-value) against \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +2.330$, $\hat{\sigma}_{\text{seed}} = 0.072$) on Benchmark 1 (Bayesian Logic Regression, $\sigma = 0.500$) across $M = 100$ matched seeds.}
+\label{tab:logic_results}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Method & Clause TPR & Clause FPR & Exact Match & Var TPR / FPR & Active Terms & Test RMSE & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+\midrule
+\texttt{Symbolic-LBBNN} (Ref) & 1.000 (0.000) & 0.000 (0.003) & 0.990 (0.100) & 1.000 / 0.000 & 3.01 (0.10) & 0.500 (0.016) & 0.911 (0.008) & Ref ($\hat{\eta}_0 = +2.330$, [$+2.304, +2.355$]) \\
+\texttt{LogicReg} (SA + BIC) & 1.000 (0.000) & 0.000 (0.000) & $1.000\,(0.000)^{\text{ns}}$ & 1.000 / 0.000 & 3.00 (0.00) & $0.500\,(0.016)^{\text{ns}}$ & 0.911 (0.008) & $+0.000$ [$-0.029, +0.030$] ($1.000$, $p = 1.000^{\text{ns}}$) \\
+\texttt{FBMS-BLR} (Parallel, \texttt{tCCH}) & 1.000 (0.000) & 0.000 (0.000) & $1.000\,(0.000)^{\text{ns}}$ & 1.000 / 0.000 & 3.80 (0.40) & $0.500\,(0.016)^{\text{ns}}$ & 0.911 (0.008) & $-0.001$ [$-0.030, +0.029$] ($0.999$, $p = .972^{\text{ns}}$) \\
+\texttt{Lasso-Interactions} & 0.667 (0.000) & 0.234 (0.036) & $0.000\,(0.000)^{***}$ & 1.000 / 0.028 & 8.80 (1.04) & $0.580\,(0.019)^{***}$ & 0.881 (0.010) & $-0.331$ [$-0.359, -0.303$] ($0.718$, $p < .001^{***}$) \\
+\texttt{RandomForest} & 0.000 (0.000) & 1.000 (0.000) & $0.000\,(0.000)^{***}$ & 0.629 / 0.000 & --- & $0.781\,(0.028)^{***}$ & 0.784 (0.013) & $-1.039$ [$-1.064, -1.014$] ($0.354$, $p < .001^{***}$) \\
+\texttt{ReLU-LBBNN} & 0.000 (0.000) & 1.000 (0.000) & $0.000\,(0.000)^{***}$ & 1.000 / 0.002 & --- & $0.789\,(0.050)^{***}$ & 0.779 (0.029) & $-1.067$ [$-1.093, -1.042$] ($0.344$, $p < .001^{***}$) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsubsection{Results}
+Across all $M = 100$ Monte Carlo replications (Figure~\ref{fig:logic_results} and Table~\ref{tab:logic_results}), \texttt{Symbolic-LBBNN} achieves $100\%$ variable-level TPR with $0.000$ variable FPR ($3.01 \pm 0.10$ simplified additive clauses spanning $10.01 \pm 0.10$ active MPM edges, $3.68\%$ density) and recovers all three true Boolean interactions---including both the order-2 positive and negated conjunctions $X_1 \land X_2$ and $X_4 \land \neg X_5$ and the sparse $12.5\%$-active order-3 conjunction $X_7 \land X_8 \land X_{11}$---in $100\%$ of seeds ($95\%$ CI $[96\%, 100\%]$). Exact simultaneous 3-clause discovery reaches $99.0\%$ ($95\%$ CI $[95\%, 100\%]$), with only a single replication (Seed~12) retaining an extra linear skip term on active variable $X_2$ (clause FPR $0.0003$), demonstrating that the symmetric bimodal slab prior in Equation~\eqref{eq:bimodal_slab} separates positive ($w = +1$) and negated ($w = -1$) literals cleanly across multi-literal conjunctions while matching the $\sigma = 0.500$ oracle test RMSE ($0.500 \pm 0.016$, $R^2 = 0.911$).
+
+Comparing across baselines under exact algebraic and De Morgan equivalence (Table~\ref{tab:logic_results}), Binomial logit GLMMs confirm that \texttt{Symbolic-LBBNN} outperforms \texttt{Lasso-Interactions} (clause TPR $\hat{\beta} = -5.088$, $\mathrm{OR} = 0.006$, $p < .001$; exact match $\hat{\beta} = -8.936$, $p < .001$), \texttt{RandomForest}, and \texttt{ReLU-LBBNN} ($p < .001$), while the Beta GLMM on out-of-sample $R^2$ confirms substantial explained-variance gains over \texttt{Lasso-Interactions} ($\Delta\hat{\eta} = -0.331$, $\mathrm{OR}_{R^2} = 0.718$, $p < .001$), \texttt{RandomForest} ($\Delta\hat{\eta} = -1.039$, $\mathrm{OR}_{R^2} = 0.354$, $p < .001$), and \texttt{ReLU-LBBNN} ($\Delta\hat{\eta} = -1.067$, $\mathrm{OR}_{R^2} = 0.344$, $p < .001$). Statistically, \texttt{Symbolic-LBBNN} matches specialized simulated-annealing \texttt{LogicReg} and parallel \texttt{FBMS-BLR} (\texttt{custom\_logic\_tcch}) identically on exact match ($\hat{\beta} = +0.765$, $p = .549^{\text{ns}}$), test RMSE ($p \ge .957^{\text{ns}}$), and Beta $R^2$ ($p \ge .972^{\text{ns}}$), while requiring significantly fewer active additive terms than \texttt{FBMS-BLR} ($3.01$ vs.\ $3.80$ terms; Poisson ratio $1.262\times$, $p = .003^{**}$). Notably, even under the custom \texttt{tCCH} prior, \texttt{FBMS-BLR} emits $X_4 \land \neg X_5$ directly as a single negated conjunction in $20\%$ of seeds ($17\%$ under \texttt{custom\_logic\_jeffreys}, $0\%$ under standard Gaussian linear-model priors) and relies on the 2-term bilinear expansion $X_4 - X_4 X_5$ in the remaining $80\%$, whereas general-purpose \texttt{Symbolic-LBBNN} expresses $X_4 \land \neg X_5$ as a single negated clause in $100\%$ of seeds without task-specific marginal likelihood formulas, and \texttt{LogicReg} is restricted to purely binary inputs.
+
+% ------------------------------------------------------------------------------
+% 6. Archived Section 3.6 Panel A: 5-Task x 5-Method Core GLMM
+% ------------------------------------------------------------------------------
+% \textbf{Panel A: Balanced Core Methods Across All 5 Tasks ($2{,}500$ fits)}
+% Symbolic-LBBNN (Ref beta0): RelRMSE +0.020 (1.020x), R^2 +5.543, Exact +3.453
+% FBMS (All 5 tasks):          RelRMSE 1.247x (p=.670), R^2 OR=1.419 (p=.626), Exact OR=8.397 (p=.214)
+% Lasso (All 5 tasks):         RelRMSE 9.940x (p<.001), R^2 OR=0.035 (p<.001), Exact OR<.001 (p<.001)
+% ReLU-LBBNN (All 5 tasks):    RelRMSE 10.83x (p<.001), R^2 OR=0.019 (p<.001), Exact OR<.001 (p<.001)
+% RandomForest (All 5 tasks):  RelRMSE 11.03x (p<.001), R^2 OR=0.026 (p<.001), Exact OR<.001 (p<.001)
+
+% ------------------------------------------------------------------------------
+% 7. Archived Universal Activation Bank Remark on Logic
+% ------------------------------------------------------------------------------
+% On Logic: 10-seed universal activation bank pruned 100% of continuous operators to 0 active edges (0.508 +/- 0.011 RMSE).
+% On Friedman #1: 40% pruned sigma_and/sigma_or completely while 60% used polarized sigma_and as a bilinear product surrogate.
+
+% ------------------------------------------------------------------------------
+% 8. Archived Appendix A: Derivation of the Bimodal KL Bound & Truth-Table Verification
+% ------------------------------------------------------------------------------
+\section{Derivation of the Bimodal KL Bound and Boolean Truth-Table Verification}
+\label{app:kl_derivation}
+
+Under the spike-and-slab prior specification, $p(w, \gamma) = \mathrm{Bernoulli}(\gamma; \pi)\,[\gamma\,p_{\text{logic-slab}}(w) + (1 - \gamma)\,\delta_0(w)]$, where
+\begin{equation}
+\label{eq:app_prior_slab}
+p_{\text{logic-slab}}(w) = \frac{1}{2}\,\mathcal{N}\!\left(w; +1, \sigma_L^2\right) + \frac{1}{2}\,\mathcal{N}\!\left(w; -1, \sigma_L^2\right) = \frac{1}{\sqrt{2\pi\sigma_L^2}} \exp\!\left(-\frac{w^2 + 1}{2\sigma_L^2}\right) \cosh\!\left(\frac{w}{\sigma_L^2}\right).
+\end{equation}
+Decomposing $\mathrm{KL}(q(w, \gamma) \,\|\, p(w, \gamma)) = \mathrm{KL}_{\text{Bern}}(\alpha \,\|\, \pi) + \alpha\,\mathrm{KL}(\mathcal{N}(\mu, s^2) \,\|\, p_{\text{logic-slab}})$ and applying Jensen's inequality to the strictly convex function $u \mapsto \log\cosh(u)$ ($\frac{\mathrm{d}^2}{\mathrm{d}u^2}\log\cosh(u) = \operatorname{sech}^2(u) > 0$) yields the closed-form analytical upper bound:
+\begin{equation}
+\label{eq:app_final_bound}
+\mathrm{KL}_{\text{logic}}(\mu, s, \alpha) = \alpha\!\left[\frac{1}{2}\log\!\left(\frac{\sigma_L^2}{s^2}\right) - \frac{1}{2} + \frac{s^2 + \mu^2 + 1}{2\sigma_L^2} - \log\cosh\!\left(\frac{\mu}{\sigma_L^2}\right)\right] + \mathrm{KL}_{\text{Bern}}(\alpha \,\|\, \pi),
+\end{equation}
+with global remainder $0 \le \mathbb{E}[\log\cosh(w/\sigma_L^2)] - \log\cosh(\mu/\sigma_L^2) \le s^2 / (2\sigma_L^4)$.
+
+\begin{table}[htbp]
+\centering
+\caption{Exact truth-table evaluation of Equations~\eqref{eq:literal_projection}--\eqref{eq:logic_neurons} for two binary inputs $(X_1, X_2) \in \{0, 1\}^2$ at the bimodal slab modes $\hat{w}_{jk} \in \{-1, +1\}$ with inactive edges pruned ($s_{jk} = 0$ for $k > 2$).}
+\label{tab:app_truth_tables}
+\begin{tabular}{ccccccc}
+\toprule
+$X_1$ & $X_2$ & $\ell_1(+1)$ & $\ell_2(-1) = \neg X_2$ & $u_{\text{and}}(+1, +1) = X_1 \land X_2$ & $u_{\text{and}}(+1, -1) = X_1 \land \neg X_2$ & $u_{\text{or}}(+1, -1) = X_1 \lor \neg X_2$ \\
+\midrule
+$0$ & $0$ & $0$ & $1$ & $0$ & $0$ & $1$ \\
+$0$ & $1$ & $0$ & $0$ & $0$ & $0$ & $0$ \\
+$1$ & $0$ & $1$ & $1$ & $0$ & $1$ & $1$ \\
+$1$ & $1$ & $1$ & $0$ & $1$ & $0$ & $1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------
+% 9. Archived Appendix B Task 1 (FBMS-BLR) & Appendix D Table 1 (tab:glmm_app_logic)
+% ------------------------------------------------------------------------------
+% FBMS-BLR Task 1 12-prior table archived verbatim from paper/symbolic_lbbnn_paper.tex lines 808-820:
+% custom_logic_tcch: 1.000/0.200 | FPR 0.000 | Terms 3.80 (0.40) | RMSE 0.4999 (0.0155) | Med 0.4976 [0.0170]
+% custom_logic_jeffreys: 0.990/0.170 | FPR 0.000 | Terms 3.83 (0.38) | RMSE 0.4999 (0.0155)
+% zs_null: 0.870/0.000 | FPR 0.005 | Terms 4.13 | RMSE 0.5001
+% eb_local: 0.860/0.000 | FPR 0.005 | Terms 4.14 | RMSE 0.5001
+% jbic_unknown: 0.840/0.000 | FPR 0.007 | Terms 4.17 | RMSE 0.5002
+% jbic_known_var: 0.840/0.000 | FPR 0.007 | Terms 4.17 | RMSE 0.5002
+% g_prior_n: 0.830/0.000 | FPR 0.008 | Terms 4.18 | RMSE 0.5002
+% g_prior_def: 0.810/0.000 | FPR 0.008 | Terms 4.20 | RMSE 0.5002
+% robust: 0.090/0.000 | FPR 0.113 | Terms 6.20 | RMSE 0.5019
+% intrinsic: 0.070/0.000 | FPR 0.123 | Terms 6.32 | RMSE 0.5020
+% zs_full / hyper_g_laplace: null collapse (0.000, RMSE 1.6800 / 1.6847)
+%
+% Full Logic GLMM Table (tab:glmm_app_logic) preserved verbatim in paper/appendix_d_glmm_tables.tex lines 6-73.
