@@ -34,11 +34,12 @@ raw_real_b <- utils::read.csv("results_baselines/kepler_real/raw_kepler_real_bas
 df_real_v12 <- utils::read.csv("results_baselines/kepler_real/summary_kepler_real_genuine.csv", stringsAsFactors = FALSE)
 load("data/exoplanet.rda")
 
-cp_ci <- function(k, n, conf.level = 0.95) {
-  a <- 1.0 - conf.level
-  lo <- ifelse(k <= 0, 0.0, stats::qbeta(a / 2.0, k, n - k + 1.0))
-  hi <- ifelse(k >= n, 1.0, stats::qbeta(1.0 - a / 2.0, k + 1.0, n - k))
-  cbind(lo = lo, hi = hi)
+wilson_ci <- function(k, n, z = 1.959963984540054) {
+  p <- k / n
+  denom <- 1.0 + z^2 / n
+  center <- (p + z^2 / (2.0 * n)) / denom
+  half <- (z * sqrt((p * (1.0 - p) + z^2 / (4.0 * n)) / n)) / denom
+  cbind(lo = pmax(0.0, center - half), hi = pmin(1.0, center + half))
 }
 
 save_dual <- function(filename_base, width, height, plot_fn) {
@@ -108,11 +109,11 @@ extract_task_bin_ci <- function(db, methods, col_names) {
       n <- nrow(sub)
       if (cn == "var_spec") {
         k <- as.integer(round(mean(1.0 - sub$var_fpr) * n))
-        ci <- cp_ci(k, n)
+        ci <- wilson_ci(k, n)
         est[i, j] <- mean(1.0 - sub$var_fpr)
       } else if (cn == "var_tpr") {
         k <- as.integer(round(mean(sub$var_tpr) * n))
-        ci <- cp_ci(k, n)
+        ci <- wilson_ci(k, n)
         est[i, j] <- mean(sub$var_tpr)
       } else if (cn == "test_r2") {
         v <- pmax(sub$test_r2, 0.0)
@@ -121,7 +122,7 @@ extract_task_bin_ci <- function(db, methods, col_names) {
         next
       } else {
         k <- sum(sub[[cn]] > 0.5)
-        ci <- cp_ci(k, n)
+        ci <- wilson_ci(k, n)
         est[i, j] <- k / n
       }
       lo[i, j] <- ci[1, "lo"]; hi[i, j] <- ci[1, "hi"]
@@ -284,7 +285,7 @@ save_dual("fig1_priors_and_dynamics", width = 12.0, height = 4.6, plot_fn = func
   pchs_c <- c(16, 17, 15); ltys_c <- c(1, 2, 4); cols_c <- c(COL_BLACK, COL_DARK, COL_MID)
 
   plot(NA, xlim = c(0.7, 4.3), ylim = c(-5, 118), xaxt = "n",
-       xlab = "Inference Stage (Matched 10 Seeds, Universal C0)",
+       xlab = "Inference Stage (Matched 10 Seeds)",
        ylab = "Exact Symbolic Recovery (%)",
        main = "(c) Stage-I -> Stage-II Ablation (n = 10)", las = 1)
   draw_grid_h(seq(0, 100, by = 20))
@@ -393,7 +394,7 @@ save_dual("fig2_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
   axis(2, at = c(-2.3, -2, -1, 0, 0.6), labels = c("0.005", "0.01", "0.10", "1.00", "4.00"), las = 1)
   abline(h = log10(0.005), lty = 3, col = COL_BLACK, lwd = 1.7)
   text(1.45, log10(0.005) - 0.17, expression(paste("Oracle ", sigma == 0.005)), cex = 0.80, col = COL_BLACK, font = 2)
-  legend("topleft", legend = c("Symbolic-LBBNN (Option A)", "ReLU-LBBNN"),
+  legend("topleft", legend = c("Symbolic-LBBNN", "ReLU-LBBNN"),
          fill = fill_b[1:2], border = bord_b[1:2], bty = "o", bg = COL_WHITE, box.col = COL_LIGHT, cex = 0.78)
 
   # Panel C: Active Edges on NASA Exoplanets
@@ -403,19 +404,24 @@ save_dual("fig2_kepler_3stage", width = 11.8, height = 4.8, plot_fn = function()
   mu_er <- mean(edges_relu)
   ci_er <- mu_er + c(-1, 1) * qt(0.975, length(edges_relu) - 1) * sd(edges_relu) / sqrt(length(edges_relu))
   x_max_c <- max(90, max(c(edges_sym, edges_relu), na.rm = TRUE) + 5)
+  h_sym <- hist(edges_sym, breaks = seq(3.5, max(edges_sym) + 1.5, by = 1.0), plot = FALSE)
+  h_rel <- hist(edges_relu, breaks = 15, plot = FALSE)
+  y_max_c <- max(74, ceiling(max(c(h_sym$counts, h_rel$counts)) * 1.18))
 
-  plot(NA, xlim = c(0, x_max_c), ylim = c(0, 42),
+  plot(NA, xlim = c(0, x_max_c), ylim = c(0, y_max_c),
        xlab = "Number of Active MPM Edges", ylab = "Frequency (out of 100 seeds)",
        main = "(c) Structural Parsimony (NASA Data)", las = 1)
-  draw_grid_h(seq(0, 40, by = 10))
+  draw_grid_h(seq(0, y_max_c, by = 10))
   hist(edges_relu, breaks = 15, col = COL_LIGHT, border = COL_DARK, add = TRUE)
   hist(edges_sym,  breaks = seq(3.5, max(edges_sym) + 1.5, by = 1.0), col = COL_DARK, border = COL_BLACK, add = TRUE)
 
+  y_es_pt <- max(h_sym$counts) + 3.0
   abline(v = mu_es, col = COL_BLACK, lwd = 2.8)
-  points(mu_es, 37.5, pch = 18, col = COL_BLACK, cex = 1.7)
-  segments(mu_er, 0, mu_er, 34.0, col = COL_MID, lty = 2, lwd = 1.6)
-  arrows(ci_er[1], 34.0, ci_er[2], 34.0, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_MID)
-  points(mu_er, 34.0, pch = 16, col = COL_MID, cex = 1.2)
+  points(mu_es, y_es_pt, pch = 18, col = COL_BLACK, cex = 1.7)
+  y_er_pt <- max(h_rel$counts) + 12.0
+  segments(mu_er, 0, mu_er, y_er_pt, col = COL_MID, lty = 2, lwd = 1.6)
+  arrows(ci_er[1], y_er_pt, ci_er[2], y_er_pt, angle = 90, code = 3, length = 0.03, lwd = 1.9, col = COL_MID)
+  points(mu_er, y_er_pt, pch = 16, col = COL_MID, cex = 1.2)
 
   legend("topright",
          legend = c(
@@ -464,7 +470,7 @@ save_dual("fig3_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
   lines(t_seq, (1.0^(1/3)) * (t_seq^(2/3)), col = COL_BLACK, lwd = 2.7, lty = 1)
 
   dr <- opt_list[["kepler_real"]]
-  stats_lbl <- sprintf("Option A: RMSE = %.4f AU, Exact = %.0f%%, 95%% PI Cov = %.1f%%",
+  stats_lbl <- sprintf("Symbolic-LBBNN: RMSE = %.4f AU, Exact = %.0f%%, 95%% PI Cov = %.1f%%",
                        mean(dr$test_rmse_post), 100 * mean(dr$exact_post), 100 * mean(dr$pi95_cov))
   legend("topleft",
          legend = c(
@@ -484,7 +490,7 @@ save_dual("fig3_exoplanet_discovery", width = 11.4, height = 4.9, plot_fn = func
     sum(grepl(paste0("(^|[^a-zA-Z0-9_])", nm, "([^a-zA-Z0-9_]|$)"), dr$formula_post))
   }, integer(1))
   sel_freq <- (k_sel / nrow(dr)) * 100
-  cis_sel  <- cp_ci(k_sel, nrow(dr)) * 100
+  cis_sel  <- wilson_ci(k_sel, nrow(dr)) * 100
   x_cov    <- 1:8
 
   plot(NA, xlim = c(0.3, 8.7), ylim = c(-6, 118), xaxt = "n",

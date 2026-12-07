@@ -396,10 +396,16 @@ build_app_table <- function(bm, caption_str, label_str) {
     "\\bottomrule",
     "\\end{tabular}%",
     "}",
-    "}",
-    "\\end{table}",
-    ""
+    "}"
   )
+  if (bm == "kepler") {
+    lines <- c(
+      lines,
+      "\\vspace{2pt}",
+      "\\parbox{0.88\\textwidth}{\\scriptsize $^{\\dagger}$The $0.303\\times$ ($p < .001^{***}$) \\texttt{FBMS-BGNLM} contrast on $L_1$ exponent error reflects a float32-vs-float64 machine-precision floor artifact: \\texttt{torch} float32 exact $1/3$ carries representation error $2.98 \\times 10^{-8}$, whereas \\texttt{R} float64 exact $0.0$ is floored at $10^{-8}$ prior to log-Gamma fitting.}"
+    )
+  }
+  lines <- c(lines, "\\end{table}", "")
   lines
 }
 
@@ -407,7 +413,7 @@ tex_lines <- c(
   "\\section{Complete Generalized Linear Mixed-Effects Regression Tables}",
   "\\label{app:glmm_full}",
   "",
-  "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for pure-LRT \\texttt{Symbolic-LBBNN} under universal hyperparameters as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all four continuous benchmarks in Tables~\\ref{tab:glmm_app_kepler}--\\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \\mathrm{SSE}/\\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\\min(\\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion; exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \\texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\\texttt{RandomForest} and \\texttt{ReLU-LBBNN}). All fitted models satisfied convergence code $0$ and positive-definite Hessians (\\texttt{pdHess == TRUE}).",
+  "This appendix reports the complete \\texttt{glmmTMB} fixed-effect estimates ($\\hat{\\beta}_0$ for pure-LRT \\texttt{Symbolic-LBBNN} under the universal single-prior configuration as reference, contrast $\\hat{\\beta}_m$ with $95\\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\\hat{\\beta}_m}$ representing multiplicative mean ratios for \\texttt{Gamma}/\\texttt{NegBinom}/\\texttt{Poisson} and odds ratios for \\texttt{Binomial}/\\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\\hat{\\sigma}_{\\text{seed}}$) across every metric and all four continuous benchmarks in Tables~\\ref{tab:glmm_app_kepler}--\\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \\mathrm{SSE}/\\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\\min(\\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion, using method-specific dispersion (\\texttt{dispformula = ~ method}) whenever identifiable (NASA Exoplanets and Friedman \\#1) and falling back to shared precision (\\texttt{dispformula = ~ 1}) when near-boundary $R^2$ groups exhibit vanishing variance (Synthetic Kepler and 3D SINDy). Exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \\texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\\texttt{RandomForest} and \\texttt{ReLU-LBBNN}). All fitted models satisfied convergence code $0$ and positive-definite Hessians (\\texttt{pdHess == TRUE}).",
   "",
   build_app_table("kepler", "Full GLMM regression contrasts on Benchmark~1 (Synthetic Kepler's Third Law, $M = 100$ seeds).", "tab:glmm_app_kepler"),
   build_app_table("kepler_real", "Full GLMM regression contrasts on Benchmark~2 (NASA Exoplanet Archive, $n = 939$, $M = 100$ splits).", "tab:glmm_app_exoplanet"),
@@ -417,10 +423,12 @@ tex_lines <- c(
 writeLines(tex_lines, "paper/appendix_d_glmm_tables_continuous.tex")
 
 # 6. Extra exact diagnostics for paper prose & figures
-cp_ci <- function(k, n, conf = 0.95) {
-  a <- 1.0 - conf
-  c(lo = if (k <= 0L) 0.0 else stats::qbeta(a / 2.0, k, n - k + 1L),
-    hi = if (k >= n) 1.0 else stats::qbeta(1.0 - a / 2.0, k + 1L, n - k))
+wilson_ci <- function(k, n, z = 1.959963984540054) {
+  p <- k / n
+  denom <- 1.0 + z^2 / n
+  center <- (p + z^2 / (2.0 * n)) / denom
+  half <- (z * sqrt((p * (1.0 - p) + z^2 / (4.0 * n)) / n)) / denom
+  c(lo = max(0.0, center - half), hi = min(1.0, center + half))
 }
 
 # Parse Kepler & Exoplanet exponents from formula_post
@@ -494,7 +502,7 @@ for (bm in benchmarks) {
       mean(sub$exact_func), stats::sd(sub$exact_func),
       mean(sub$var_tpr),
       mean(sub$var_fpr), stats::sd(sub$var_fpr),
-      if (all(!is.finite(sub$exp_err))) "---" else sprintf("%.4f(%.4f)", mean(sub$exp_err), stats::sd(sub$exp_err)),
+      if (all(!is.finite(sub$exp_err))) "---" else { v_ee <- sub$exp_err[is.finite(sub$exp_err)]; sprintf("%.4f(%.4f)[n=%d]", mean(v_ee), stats::sd(v_ee), length(v_ee)) },
       if (m_nm %in% c("RandomForest", "ReLU-LBBNN")) "---" else sprintf("%.2f(%.2f)", mean(sub$n_terms), stats::sd(sub$n_terms)),
       mean(sub$test_rmse), stats::sd(sub$test_rmse), star_rm,
       mean(sub$test_r2), stats::sd(sub$test_r2),
@@ -512,7 +520,7 @@ report_lines <- c(
           mean(dk$w_M), stats::sd(dk$w_M), mean(dk$w_T), stats::sd(dk$w_T), mean(dk$edges), stats::sd(dk$edges), stats::median(dk$exp_err_post), stats::median(dk$test_rmse_post)),
   sprintf("Kepler Real Option A (all 100): med_exp_err=%.4f, med_rmse=%.4f, edges=%.2f(%.2f), exact CI=[%.3f, %.3f]",
           stats::median(dr$exp_err_post), stats::median(dr$test_rmse_post), mean(dr$edges), stats::sd(dr$edges),
-          cp_ci(sum(dr$exact_post), 100L)[["lo"]], cp_ci(sum(dr$exact_post), 100L)[["hi"]]),
+          wilson_ci(sum(dr$exact_post), 100L)[["lo"]], wilson_ci(sum(dr$exact_post), 100L)[["hi"]]),
   sprintf("Kepler Real Option A (recovered n=%d): exp_err=%.4f(%.4f), w_M=%.4f(%.4f), w_T=%.4f(%.4f), n_T_2_3=%d, rmse=%.4f(%.4f); non-exact n=%d rmse=%.4f(%.4f)",
           nrow(dr_rec), mean(dr_rec$exp_err_post), stats::sd(dr_rec$exp_err_post),
           mean(dr_rec$w_M), stats::sd(dr_rec$w_M), mean(dr_rec$w_T), stats::sd(dr_rec$w_T),
@@ -521,9 +529,9 @@ report_lines <- c(
           100L - nrow(dr_rec), mean(dr$test_rmse_post[dr$exact_post == 0L]), stats::sd(dr$test_rmse_post[dr$exact_post == 0L])),
   sprintf("Friedman Option A: density=%.2f%%, med_rmse=%.4f, strict CI=[%.3f, %.3f], func CI=[%.3f, %.3f], supp CI=[%.3f, %.3f]",
           100 * mean(df_fr$edges) / (10*12 + 22*8 + 18*8 + 18*1), stats::median(df_fr$test_rmse_post),
-          cp_ci(sum(df_fr$strict_exact_post), 100L)[["lo"]], cp_ci(sum(df_fr$strict_exact_post), 100L)[["hi"]],
-          cp_ci(sum(df_fr$functional_exact_post), 100L)[["lo"]], cp_ci(sum(df_fr$functional_exact_post), 100L)[["hi"]],
-          cp_ci(sum(df_fr$support_recovery), 100L)[["lo"]], cp_ci(sum(df_fr$support_recovery), 100L)[["hi"]]),
+          wilson_ci(sum(df_fr$strict_exact_post), 100L)[["lo"]], wilson_ci(sum(df_fr$strict_exact_post), 100L)[["hi"]],
+          wilson_ci(sum(df_fr$functional_exact_post), 100L)[["lo"]], wilson_ci(sum(df_fr$functional_exact_post), 100L)[["hi"]],
+          wilson_ci(sum(df_fr$support_recovery), 100L)[["lo"]], wilson_ci(sum(df_fr$support_recovery), 100L)[["hi"]]),
   paste("Friedman X1..X10 active occurrence:", paste(names(cov_occ_fr), sprintf("%.2f", cov_occ_fr), collapse=", ")),
   sprintf("Log-Lasso Kepler: supp=%.3f exact=%.3f exp_err=%.4f(%.4f) terms=%.2f rmse=%.4f(%.4f)",
           mean(log_lasso_kep$structural_recovery), mean(log_lasso_kep$exact_law), mean(log_lasso_kep$exp_err), stats::sd(log_lasso_kep$exp_err),

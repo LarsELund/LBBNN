@@ -503,8 +503,9 @@ lbbnn_net <- torch::nn_module(
 #' @description
 #' Convenience constructor wrapping \code{\link{lbbnn_net}} with heterogeneous
 #' symbolic operator banks (\code{activations}), Input-Skip connections enabled by
-#' default, Concrete gate relaxations, and multi-output support
-#' \eqn{\bm{y}_i \in \mathbb{R}^q} (\code{sizes[length(sizes)] = q >= 1}).
+#' default, pure Local Reparameterization Trick (LRT) variational inference on
+#' continuous layers (\code{use_concrete = FALSE}, \code{rho_init = -3.5}), and
+#' multi-output support \eqn{\bm{y}_i \in \mathbb{R}^q} (\code{sizes[length(sizes)] = q >= 1}).
 #' @inheritParams lbbnn_net
 #' @export
 lbbnn_symbolic_net <- function(problem_type = "regression",
@@ -523,8 +524,8 @@ lbbnn_symbolic_net <- function(problem_type = "regression",
                                sigma_logic = 0.28,
                                tau_logic = 5.0,
                                logic_mode = "product_tnorm",
-                               use_concrete = TRUE,
-                               rho_init = -2.0) {
+                               use_concrete = FALSE,
+                               rho_init = -3.5) {
   if (missing(activations) || is.null(activations)) {
     stop("activations must be supplied for lbbnn_symbolic_net().")
   }

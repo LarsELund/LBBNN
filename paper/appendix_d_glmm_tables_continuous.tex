@@ -1,7 +1,7 @@
 \section{Complete Generalized Linear Mixed-Effects Regression Tables}
 \label{app:glmm_full}
 
-This appendix reports the complete \texttt{glmmTMB} fixed-effect estimates ($\hat{\beta}_0$ for pure-LRT \texttt{Symbolic-LBBNN} under universal hyperparameters as reference, contrast $\hat{\beta}_m$ with $95\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\hat{\beta}_m}$ representing multiplicative mean ratios for \texttt{Gamma}/\texttt{NegBinom}/\texttt{Poisson} and odds ratios for \texttt{Binomial}/\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\hat{\sigma}_{\text{seed}}$) across every metric and all four continuous benchmarks in Tables~\ref{tab:glmm_app_kepler}--\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \mathrm{SSE}/\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\min(\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion; exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\texttt{RandomForest} and \texttt{ReLU-LBBNN}). All fitted models satisfied convergence code $0$ and positive-definite Hessians (\texttt{pdHess == TRUE}).
+This appendix reports the complete \texttt{glmmTMB} fixed-effect estimates ($\hat{\beta}_0$ for pure-LRT \texttt{Symbolic-LBBNN} under the universal single-prior configuration as reference, contrast $\hat{\beta}_m$ with $95\%$ Wald confidence intervals), exponentiated effect multipliers ($e^{\hat{\beta}_m}$ representing multiplicative mean ratios for \texttt{Gamma}/\texttt{NegBinom}/\texttt{Poisson} and odds ratios for \texttt{Binomial}/\texttt{Beta}), Wald $z$-statistics, two-sided $p$-values, and matched seed random-effect standard deviations ($\hat{\sigma}_{\text{seed}}$) across every metric and all four continuous benchmarks in Tables~\ref{tab:glmm_app_kepler}--\ref{tab:glmm_app_sindy}. Raw descriptive summaries retain un-clamped $R^2 = 1 - \mathrm{SSE}/\mathrm{SST}$, while Beta GLMM fitting applies boundary-only clamping $\min(\max(R^2, 10^{-6}), 1 - 10^{-6})$ without Smithson--Verkuilen interior distortion, using method-specific dispersion (\texttt{dispformula = ~ method}) whenever identifiable (NASA Exoplanets and Friedman \#1) and falling back to shared precision (\texttt{dispformula = ~ 1}) when near-boundary $R^2$ groups exhibit vanishing variance (Synthetic Kepler and 3D SINDy). Exact zero $L_1$ exponent errors are floored at $10^{-8}$ prior to log-Gamma GLMM fitting, and \texttt{Active Terms} GLMMs exclude non-symbolic black-box/synaptic-edge ensembles (\texttt{RandomForest} and \texttt{ReLU-LBBNN}). All fitted models satisfied convergence code $0$ and positive-definite Hessians (\texttt{pdHess == TRUE}).
 
 \begin{table}[p]
 \centering
@@ -89,6 +89,8 @@ Out-of-Sample $R^2$ (\texttt{Beta}, logit) & \texttt{Symbolic-LBBNN} (Ref) & $+6
 \end{tabular}%
 }
 }
+\vspace{2pt}
+\parbox{0.88\textwidth}{\scriptsize $^{\dagger}$The $0.303\times$ ($p < .001^{***}$) \texttt{FBMS-BGNLM} contrast on $L_1$ exponent error reflects a float32-vs-float64 machine-precision floor artifact: \texttt{torch} float32 exact $1/3$ carries representation error $2.98 \times 10^{-8}$, whereas \texttt{R} float64 exact $0.0$ is floored at $10^{-8}$ prior to log-Gamma fitting.}
 \end{table}
 
 \begin{table}[p]

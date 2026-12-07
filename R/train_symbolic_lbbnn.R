@@ -253,10 +253,10 @@ compute_mpm_bic <- function(LBBNN, x_ten, y_ten, k_eff, out_row = NULL, include_
 #' @param tau_end Ending Concrete relaxation temperature (default \code{0.04}).
 #' @param lambda_domain Penalty weight for \code{exp} clamping excess (default \code{1.0}).
 #' @param max_grad_norm Maximum gradient norm for clipping (default \code{1.0}).
-#' @param debias_epochs Integer, number of Stage 2 MAP post-training epochs (default \code{200}).
+#' @param debias_epochs Integer, number of Stage 2 MAP post-training epochs (default \code{150}).
 #' @param debias_lr Numeric learning rate for Stage 2 Adam optimizer (default \code{0.005}).
 #' @param debias_optimizer Character, \code{"adam"} (default) or \code{"lbfgs"}.
-#' @param snap_rationals Logical, whether to perform Laplace Bayes factor rational
+#' @param snap_rationals Logical, whether to perform conditional Laplace BIC rational
 #'   snapping on exponents, phases, and biases (default \code{TRUE}).
 #' @param snap_tol Numeric tolerance \eqn{|w - q| < \text{snap\_tol}} for
 #'   rational snapping (default \code{0.08}).
@@ -267,7 +267,7 @@ compute_mpm_bic <- function(LBBNN, x_ten, y_ten, k_eff, out_row = NULL, include_
 #' @param prune_readout Logical, whether to additionally run backward NIG/Laplace
 #'   marginal-likelihood pruning on the readout layer (default \code{FALSE}).
 #' @param prior_sd_post Numeric prior standard deviation \eqn{\sigma_{\text{post}}}
-#'   for weakly informative Bayesian Laplace readout post-training (default \code{10.0}).
+#'   for Bayesian Laplace readout post-training (default \code{5.0}).
 #' @param var_mode Character Stage-1 noise variance mode for regression:
 #'   \code{"jeffreys_profile"} (default; exact analytic Jeffreys-marginalized
 #'   profile Gaussian NLL), \code{"fixed"}, \code{"oracle"}, or \code{"jeffreys_ema"}.
@@ -277,19 +277,20 @@ compute_mpm_bic <- function(LBBNN, x_ten, y_ten, k_eff, out_row = NULL, include_
 #'   (default \code{0.10}).
 #' @param post_mode Character Stage-2 post-training mode conditional on the
 #'   Stage-1 MPM subspace \eqn{\mathcal{M}_{\text{MPM}}}:
+#'   \code{"unified_laplace_prune"} (default; single-prior, heuristic-free
+#'   top-down greedy Laplace pruning + bottom-up conditional MAP Farey snapping),
 #'   \code{"laplace_nig_subspace"} (symbolic duplicate-path consolidation +
 #'   exact conjugate NIG / Laplace marginal-likelihood selection strictly on
 #'   \eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"},
-#'   \code{"fixed_mask_map"} (fixed-mask continuous MAP + conjugate Laplace readout
-#'   without structural pruning), \code{"none"} (raw deterministic Stage-1 MPM with
-#'   zero post-training), or \code{"unified_laplace_prune"} (single-prior,
-#'   heuristic-free top-down greedy Laplace pruning + bottom-up Farey formatting).
-#' @param burnin_frac Numeric fraction of warmup epochs held at \eqn{\beta_{\text{KL}} = 0}.
+#'   \code{"variational_readout_prune"}, \code{"fixed_mask_map"} (fixed-mask
+#'   continuous MAP + conjugate Laplace readout without structural pruning), or
+#'   \code{"none"} (raw deterministic Stage-1 MPM with zero post-training).
+#' @param burnin_frac Numeric fraction of warmup epochs held at \eqn{\beta_{\text{KL}} = 0} (default \code{0.0}).
 #' @param lr_schedule Character Stage-1 learning-rate schedule:
-#'   \code{"constant"} (default) or \code{"cosine"} (70\% constant then cosine
-#'   decay to \code{0.1 * lr} on weight/scale parameters).
+#'   \code{"cosine"} (default; 70\% constant then cosine decay to \code{0.1 * lr}
+#'   on weight/scale parameters and \code{0.5 * lambda_lr} on logits) or \code{"constant"}.
 #' @param lambda_lr_mult Numeric multiplier applied to the inclusion logit learning
-#'   rate (\code{lambda_l}, \code{bias_lambda_l}) relative to \code{lr} (default \code{1.0}).
+#'   rate (\code{lambda_l}, \code{bias_lambda_l}) relative to \code{lr} (default \code{2.5}).
 #' @param elbo_mc_draws Integer number of Monte Carlo forward passes used to
 #'   evaluate end-of-Stage-1 ELBO (default \code{20L}).
 #' @param verbose Logical, whether to print progress messages (default \code{FALSE}).
@@ -307,7 +308,7 @@ train_symbolic_lbbnn <- function(epochs,
                                  tau_end = 0.04,
                                  lambda_domain = 1.0,
                                  max_grad_norm = 1.0,
-                                 debias_epochs = 200,
+                                 debias_epochs = 150L,
                                  debias_lr = 0.005,
                                  debias_optimizer = c("adam", "lbfgs"),
                                  snap_rationals = TRUE,
@@ -315,16 +316,16 @@ train_symbolic_lbbnn <- function(epochs,
                                  delta_bic_cutoff = 2.0,
                                  prune_bic = TRUE,
                                  prune_readout = FALSE,
-                                 prior_sd_post = 10.0,
+                                 prior_sd_post = 5.0,
                                  var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
                                  oracle_sigma = NULL,
                                  rho_sigma = 0.10,
-                                 post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none", "unified_laplace_prune"),
+                                 post_mode = c("unified_laplace_prune", "laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none"),
                                  verbose = FALSE,
-                                 burnin_frac = 0.35,
-                                 lr_schedule = c("constant", "cosine"),
+                                 burnin_frac = 0.0,
+                                 lr_schedule = c("cosine", "constant"),
                                  elbo_mc_draws = 20L,
-                                 lambda_lr_mult = 1.0) {
+                                 lambda_lr_mult = 2.5) {
   debias_optimizer <- match.arg(debias_optimizer)
   var_mode <- match.arg(var_mode)
   post_mode <- match.arg(post_mode)
@@ -544,7 +545,7 @@ count_model_k_eff <- function(LBBNN) {
 #'   \code{stage2_log_mls}.
 #' @export
 fit_symbolic_lbbnn_multistart <- function(model_factory,
-                                          epochs = 300L,
+                                          epochs = 600L,
                                           lr = 0.02,
                                           train_dl,
                                           val_dl = NULL,
@@ -556,7 +557,7 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
                                           tau_end = 0.04,
                                           lambda_domain = 1.0,
                                           max_grad_norm = 1.0,
-                                          debias_epochs = 200L,
+                                          debias_epochs = 150L,
                                           debias_lr = 0.005,
                                           debias_optimizer = c("adam", "lbfgs"),
                                           snap_rationals = TRUE,
@@ -564,17 +565,17 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
                                           delta_bic_cutoff = 2.0,
                                           prune_bic = TRUE,
                                           prune_readout = FALSE,
-                                          prior_sd_post = 10.0,
+                                          prior_sd_post = 5.0,
                                           var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
                                           oracle_sigma = NULL,
                                           rho_sigma = 0.10,
-                                          post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none", "unified_laplace_prune"),
+                                          post_mode = c("unified_laplace_prune", "laplace_nig_subspace", "variational_only", "variational_readout_prune", "fixed_mask_map", "none"),
                                           verbose = FALSE,
-                                          burnin_frac = 0.35,
-                                          lr_schedule = c("constant", "cosine"),
+                                          burnin_frac = 0.0,
+                                          lr_schedule = c("cosine", "constant"),
                                           elbo_mc_draws = 20L,
                                           select_by = c("stage2_laplace", "stage1_elbo"),
-                                          lambda_lr_mult = 1.0) {
+                                          lambda_lr_mult = 2.5) {
   debias_optimizer <- match.arg(debias_optimizer)
   var_mode <- match.arg(var_mode)
   post_mode <- match.arg(post_mode)
@@ -1899,26 +1900,34 @@ restore_mpm_state <- function(LBBNN, state) {
 #' @keywords internal
 run_lbfgs_total_steps <- function(LBBNN, eval_debias_loss, total_steps = 50L) {
   total_steps <- as.integer(total_steps)
-  if (total_steps <= 0L) return(invisible(NULL))
+  if (total_steps <= 0L) {
+    return(invisible(NULL))
+  }
 
   has_unlocked <- FALSE
   for (l in LBBNN$layers$children) {
     act_m <- as.matrix(l$alpha_active_path$detach()$cpu()) > 0.5
     wm <- if (!is.null(l$weight_grad_mask)) as.matrix(l$weight_grad_mask$detach()$cpu()) > 0.5 else act_m
     if (any(act_m & wm)) {
-      has_unlocked <- TRUE; break
+      has_unlocked <- TRUE
+      break
     }
     if (!is.null(l$bias_grad_mask)) {
       bm <- as.numeric(l$bias_grad_mask$detach()$cpu()) > 0.5
       if (any(rowSums(act_m) > 0 & bm)) {
-        has_unlocked <- TRUE; break
+        has_unlocked <- TRUE
+        break
       }
     }
   }
-  if (!has_unlocked) return(invisible(NULL))
+  if (!has_unlocked) {
+    return(invisible(NULL))
+  }
 
   best_loss <- tryCatch(as.numeric(eval_debias_loss()$item()), error = function(e) Inf)
-  if (!is.finite(best_loss)) return(invisible(NULL))
+  if (!is.finite(best_loss)) {
+    return(invisible(NULL))
+  }
   best_state <- snapshot_mpm_state(LBBNN)
 
   rem <- total_steps
@@ -1969,7 +1978,9 @@ run_lbfgs_total_steps <- function(LBBNN, eval_debias_loss, total_steps = 50L) {
 #' @keywords internal
 prune_dead_paths_bidirectional <- function(LBBNN) {
   n_hid <- length(LBBNN$layers$children)
-  if (n_hid == 0L) return(invisible(NULL))
+  if (n_hid == 0L) {
+    return(invisible(NULL))
+  }
 
   torch::with_no_grad({
     for (pass_i in 1:2) {
@@ -2206,10 +2217,13 @@ prune_top_down_laplace <- function(LBBNN,
     apply_cand(layer_level, cand)
     prune_dead_paths_bidirectional(LBBNN)
     res <- refit_readout_ridge_and_score(
-      LBBNN, train_full, prior_sd_post = prior_sd_post,
+      LBBNN, train_full,
+      prior_sd_post = prior_sd_post,
       F_cached = if (!isTRUE(refit_internal)) F_cached else NULL
     )
-    if (!isTRUE(res$valid)) return(res)
+    if (!isTRUE(res$valid)) {
+      return(res)
+    }
     if (isTRUE(refit_internal)) {
       run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = lbfgs_steps)
       res <- refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
