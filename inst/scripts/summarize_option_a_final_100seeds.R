@@ -700,7 +700,12 @@ writeLines(txt_lines, file.path(out_dir, "glmm_final_4tasks.txt"))
 # ------------------------------------------------------------------------------
 # 5. Automated FINAL_REPORT.md
 # ------------------------------------------------------------------------------
-gate_sum_df <- utils::read.csv(file.path(out_dir, "snap_fix_gate_summary.csv"), stringsAsFactors = FALSE)
+gate_sum_path <- file.path(out_dir, "snap_fix_gate_summary.csv")
+gate_sum_df <- if (file.exists(gate_sum_path)) {
+  utils::read.csv(gate_sum_path, stringsAsFactors = FALSE)
+} else {
+  NULL
+}
 
 fmt_pct_ci <- function(df_bm, mc) {
   r <- df_bm[df_bm$metric == mc, , drop = FALSE]
@@ -739,20 +744,25 @@ rep_lines <- c(
   "  1. Removed the `l_idx < n_hid` guard in `snap_bottom_up_laplace()`, enabling conditional MAP relaxation of correlated sibling parameters on **every** hidden layer `l_idx = 1..n_hid` via `polish_unlocked_weights(..., lbfgs_steps = 20L)` + exact ridge readout update.",
   "  2. Updated `count_unified_k_eff()` so each locked constant contributes `0.0` continuous df (`k_H0 = k_H1 - 1`), and recorded `snapped_rationals` *before* evaluating the conditional Laplace Bayes factor.",
   "  3. Added neuron-joint candidate evaluation (`kind = \"neuron_weights\"`, `k_H0 = k_H1 - m_r`) alongside single-edge candidates after discovering on Kepler Seed 10 that along the collinear scaling ridge `(w1, w2) = (1-eps)(1/3, 2/3)` compensated by affine readout `(-eps, 1+eps)`, 1-by-1 greedy hits an intermediate deviance valley (`dScore = -0.68`) whereas the joint hypothesis `(1/3, 2/3)` decisively beats `H1` (`dScore = +1.16`, `+4.15` once `b0 = 0`; passes `100/100` synthetic Kepler seeds while still rejecting false snaps on `kepler_real`).",
-  "  4. Exported exact conjugate posterior covariance matrices `V_mat` and `sigma2_hat` in `post_train_laplace()$cov_info`.",
-  "",
-  "| Benchmark | $n$ | Support Rec. | Pre-Snap Exact | Post-Snap Exact | Func. Exact | Var TPR | Var FPR | Pre Exp Err → Post Exp Err | Mean RMSE | Mean Edges | `pi95_cov` | `nested_ok` |",
-  "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+  "  4. Exported exact conjugate posterior covariance matrices `V_mat` and `sigma2_hat` in `post_train_laplace()$cov_info`."
 )
-for (i in seq_len(nrow(gate_sum_df))) {
-  r <- gate_sum_df[i, ]
-  exp_str <- if (is.na(r$mean_exp_err_post)) "---" else sprintf("%.5f → %.2e", r$mean_exp_err_pre, r$mean_exp_err_post)
-  rep_lines <- c(rep_lines, sprintf(
-    "| `%s` | %d | %.2f | %.2f | %.2f | %.2f | %.2f | %.3f | %s | %.5f | %.1f | %.3f | %.2f |",
-    r$benchmark, r$n, r$support_rec, r$exact_pre, r$exact_post, r$func_exact_post,
-    r$mean_var_tpr, r$mean_var_fpr, exp_str, r$mean_rmse_post, r$mean_edges,
-    r$mean_pi95_cov, r$nested_rate
-  ))
+if (!is.null(gate_sum_df)) {
+  rep_lines <- c(
+    rep_lines,
+    "",
+    "| Benchmark | $n$ | Support Rec. | Pre-Snap Exact | Post-Snap Exact | Func. Exact | Var TPR | Var FPR | Pre Exp Err → Post Exp Err | Mean RMSE | Mean Edges | `pi95_cov` | `nested_ok` |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+  )
+  for (i in seq_len(nrow(gate_sum_df))) {
+    r <- gate_sum_df[i, ]
+    exp_str <- if (is.na(r$mean_exp_err_post)) "---" else sprintf("%.5f → %.2e", r$mean_exp_err_pre, r$mean_exp_err_post)
+    rep_lines <- c(rep_lines, sprintf(
+      "| `%s` | %d | %.2f | %.2f | %.2f | %.2f | %.2f | %.3f | %s | %.5f | %.1f | %.3f | %.2f |",
+      r$benchmark, r$n, r$support_rec, r$exact_pre, r$exact_post, r$func_exact_post,
+      r$mean_var_tpr, r$mean_var_fpr, exp_str, r$mean_rmse_post, r$mean_edges,
+      r$mean_pi95_cov, r$nested_rate
+    ))
+  }
 }
 
 rep_lines <- c(

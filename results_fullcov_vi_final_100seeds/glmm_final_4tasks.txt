@@ -1,0 +1,1055 @@
+==============================================================================
+Balanced 4-Task x 9-Method Joint GLMM Analysis: Symbolic-LBBNN (Option A Final)
+Immutable Production git_sha: 72f43d8
+Reference Method: Symbolic-LBBNN (Option A Final) | Tasks: kepler, sindy_3d, kepler_real, friedman_3layer
+Total Matched Observations: N = 3,600 (4 tasks x 9 methods x 100 seeds)
+All models verified converged (convergence == 0, pdHess == TRUE).
+==============================================================================
+
+--- 1. Hierarchical Joint GLMM: (1 | dataset) + (1 | ds_method) + (1 | ds_seed) ---
+                     scope                     metric   family  link
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical     exact_discovery_strict Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical exact_discovery_functional Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical           support_recovery Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_fpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                    var_tpr Binomial logit
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                   rel_rmse    Gamma   log
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+ joint_4tasks_hierarchical                    test_r2     Beta logit
+                          method is_ref  estimate std_error    ci_lo   ci_hi
+ Symbolic-LBBNN (Option A Final)   TRUE   6.49653    1.3706   3.8102  9.1829
+                      FBMS-BGNLM  FALSE  -0.23842    1.2872  -2.7613  2.2844
+                             GAM  FALSE -10.27092    1.8863 -13.9681 -6.5738
+                           Lasso  FALSE -10.27092    1.8863 -13.9681 -6.5738
+                            MARS  FALSE -10.27092    1.8863 -13.9681 -6.5738
+                    RandomForest  FALSE -10.27092    1.8863 -13.9681 -6.5738
+                      ReLU-LBBNN  FALSE -10.27092    1.8863 -13.9681 -6.5738
+                       SR-Operon  FALSE  -9.45577    1.7242 -12.8351 -6.0764
+                         SR-PySR  FALSE  -1.91195    1.2732  -4.4074  0.5835
+ Symbolic-LBBNN (Option A Final)   TRUE   6.05817    1.4284   3.2586  8.8577
+                      FBMS-BGNLM  FALSE   0.53025    1.5121  -2.4335  3.4940
+                             GAM  FALSE  -9.83189    1.9630 -13.6793 -5.9845
+                           Lasso  FALSE  -9.83189    1.9630 -13.6793 -5.9845
+                            MARS  FALSE  -9.83189    1.9630 -13.6793 -5.9845
+                    RandomForest  FALSE  -9.83189    1.9630 -13.6793 -5.9845
+                      ReLU-LBBNN  FALSE  -9.83189    1.9630 -13.6793 -5.9845
+                       SR-Operon  FALSE  -9.04835    1.8080 -12.5920 -5.5047
+                         SR-PySR  FALSE  -1.95974    1.4914  -4.8829  0.9635
+ Symbolic-LBBNN (Option A Final)   TRUE   3.45553    1.6120   0.2960  6.6150
+                      FBMS-BGNLM  FALSE   1.01121    2.1856  -3.2727  5.2951
+                             GAM  FALSE  -6.93564    2.1424 -11.1346 -2.7366
+                           Lasso  FALSE  -5.39153    2.1075  -9.5222 -1.2609
+                            MARS  FALSE  -1.11227    2.1280  -5.2831  3.0585
+                    RandomForest  FALSE  -4.24861    2.1135  -8.3911 -0.1061
+                      ReLU-LBBNN  FALSE  -6.85763    2.1640 -11.0990 -2.6162
+                       SR-Operon  FALSE  -4.79737    2.0614  -8.8378 -0.7570
+                         SR-PySR  FALSE  -0.92251    2.1361  -5.1092  3.2641
+ Symbolic-LBBNN (Option A Final)   TRUE  -2.13552    1.4833  -5.0428  0.7718
+                      FBMS-BGNLM  FALSE  -1.06370    1.8851  -4.7586  2.6312
+                             GAM  FALSE   5.37121    1.7016   2.0361  8.7063
+                           Lasso  FALSE   2.20482    1.7071  -1.1412  5.5508
+                            MARS  FALSE   0.61890    1.7954  -2.9001  4.1379
+                    RandomForest  FALSE   0.40711    1.8549  -3.2285  4.0427
+                      ReLU-LBBNN  FALSE   5.27753    1.7379   1.8712  8.6838
+                       SR-Operon  FALSE   3.90413    1.6976   0.5768  7.2315
+                         SR-PySR  FALSE  -1.79840    1.9341  -5.5892  1.9924
+ Symbolic-LBBNN (Option A Final)   TRUE   2.74642    1.7431  -0.6701  6.1629
+                      FBMS-BGNLM  FALSE  -0.59563    2.2725  -5.0497  3.8585
+                             GAM  FALSE  -2.54543    2.1825  -6.8232  1.7323
+                           Lasso  FALSE  -4.57137    2.1312  -8.7486 -0.3941
+                            MARS  FALSE  -1.35455    2.2642  -5.7924  3.0833
+                    RandomForest  FALSE  -4.01056    2.1310  -8.1874  0.1663
+                      ReLU-LBBNN  FALSE  -3.15347    2.1587  -7.3845  1.0775
+                       SR-Operon  FALSE  -2.85749    2.1869  -7.1438  1.4288
+                         SR-PySR  FALSE  -1.99079    2.1956  -6.2942  2.3126
+ Symbolic-LBBNN (Option A Final)   TRUE   0.01459    0.5564  -1.0760  1.1052
+                      FBMS-BGNLM  FALSE   0.28756    0.5365  -0.7640  1.3391
+                             GAM  FALSE   2.93980    0.5365   1.8883  3.9913
+                           Lasso  FALSE   2.84591    0.5365   1.7944  3.8974
+                            MARS  FALSE   1.25078    0.5365   0.1993  2.3023
+                    RandomForest  FALSE   2.90083    0.5365   1.8493  3.9524
+                      ReLU-LBBNN  FALSE   2.86732    0.5365   1.8157  3.9189
+                       SR-Operon  FALSE   1.44333    0.5365   0.3918  2.4949
+                         SR-PySR  FALSE   0.31994    0.5365  -0.7316  1.3715
+ Symbolic-LBBNN (Option A Final)   TRUE   7.52853    0.7933   5.9736  9.0834
+                      FBMS-BGNLM  FALSE  -0.98887    0.7239  -2.4078  0.4300
+                             GAM  FALSE  -6.75864    0.7254  -8.1805 -5.3368
+                           Lasso  FALSE  -5.30464    0.7226  -6.7209 -3.8884
+                            MARS  FALSE  -2.66002    0.7232  -4.0775 -1.2425
+                    RandomForest  FALSE  -5.48983    0.7227  -6.9063 -4.0733
+                      ReLU-LBBNN  FALSE  -5.88053    0.7241  -7.2998 -4.4613
+                       SR-Operon  FALSE  -4.70268    0.7260  -6.1256 -3.2798
+                         SR-PySR  FALSE  -2.90974    0.7257  -4.3321 -1.4873
+  ratio_or  ratio_lo  ratio_hi  z_value   p_value     p_adj
+        NA        NA        NA  4.73999 2.137e-06        NA
+ 7.879e-01 6.321e-02 9.820e+00 -0.18523 8.531e-01 1.000e+00
+ 3.463e-05 8.585e-07 1.396e-03 -5.44503 5.180e-08 4.144e-07
+ 3.463e-05 8.585e-07 1.396e-03 -5.44503 5.180e-08 4.144e-07
+ 3.463e-05 8.585e-07 1.396e-03 -5.44503 5.180e-08 4.144e-07
+ 3.463e-05 8.585e-07 1.396e-03 -5.44503 5.180e-08 4.144e-07
+ 3.463e-05 8.585e-07 1.396e-03 -5.44503 5.180e-08 4.144e-07
+ 7.824e-05 2.666e-06 2.296e-03 -5.48429 4.151e-08 3.321e-07
+ 1.478e-01 1.219e-02 1.792e+00 -1.50167 1.332e-01 1.000e+00
+        NA        NA        NA  4.24136 2.222e-05        NA
+ 1.699e+00 8.773e-02 3.292e+01  0.35067 7.258e-01 1.000e+00
+ 5.371e-05 1.146e-06 2.517e-03 -5.00873 5.479e-07 4.383e-06
+ 5.371e-05 1.146e-06 2.517e-03 -5.00873 5.479e-07 4.383e-06
+ 5.371e-05 1.146e-06 2.517e-03 -5.00873 5.479e-07 4.383e-06
+ 5.371e-05 1.146e-06 2.517e-03 -5.00873 5.479e-07 4.383e-06
+ 5.371e-05 1.146e-06 2.517e-03 -5.00873 5.479e-07 4.383e-06
+ 1.176e-04 3.399e-06 4.068e-03 -5.00468 5.595e-07 4.476e-06
+ 1.409e-01 7.575e-03 2.621e+00 -1.31401 1.888e-01 1.000e+00
+        NA        NA        NA  2.14365 3.206e-02        NA
+ 2.749e+00 3.791e-02 1.994e+02  0.46266 6.436e-01 1.000e+00
+ 9.725e-04 1.460e-05 6.479e-02 -3.23740 1.206e-03 9.650e-03
+ 4.555e-03 7.321e-05 2.834e-01 -2.55828 1.052e-02 8.415e-02
+ 3.288e-01 5.077e-03 2.130e+01 -0.52269 6.012e-01 1.000e+00
+ 1.428e-02 2.269e-04 8.993e-01 -2.01022 4.441e-02 3.553e-01
+ 1.051e-03 1.513e-05 7.308e-02 -3.16898 1.530e-03 1.224e-02
+ 8.251e-03 1.451e-04 4.691e-01 -2.32720 1.995e-02 1.596e-01
+ 3.975e-01 6.041e-03 2.616e+01 -0.43188 6.658e-01 1.000e+00
+        NA        NA        NA -1.43969 1.500e-01        NA
+ 3.452e-01 8.578e-03 1.389e+01 -0.56426 5.726e-01 1.000e+00
+ 2.151e+02 7.661e+00 6.041e+03  3.15662 1.596e-03 1.277e-02
+ 9.069e+00 3.194e-01 2.574e+02  1.29153 1.965e-01 1.000e+00
+ 1.857e+00 5.502e-02 6.267e+01  0.34472 7.303e-01 1.000e+00
+ 1.502e+00 3.962e-02 5.698e+01  0.21948 8.263e-01 1.000e+00
+ 1.959e+02 6.496e+00 5.907e+03  3.03672 2.392e-03 1.913e-02
+ 4.961e+01 1.780e+00 1.382e+03  2.29974 2.146e-02 1.717e-01
+ 1.656e-01 3.738e-03 7.333e+00 -0.92984 3.525e-01 1.000e+00
+        NA        NA        NA  1.57560 1.151e-01        NA
+ 5.512e-01 6.411e-03 4.739e+01 -0.26210 7.932e-01 1.000e+00
+ 7.844e-02 1.088e-03 5.654e+00 -1.16628 2.435e-01 1.000e+00
+ 1.034e-02 1.587e-04 6.743e-01 -2.14493 3.196e-02 2.557e-01
+ 2.581e-01 3.051e-03 2.183e+01 -0.59824 5.497e-01 1.000e+00
+ 1.812e-02 2.781e-04 1.181e+00 -1.88197 5.984e-02 4.787e-01
+ 4.270e-02 6.208e-04 2.937e+00 -1.46084 1.441e-01 1.000e+00
+ 5.741e-02 7.897e-04 4.174e+00 -1.30664 1.913e-01 1.000e+00
+ 1.366e-01 1.847e-03 1.010e+01 -0.90671 3.646e-01 1.000e+00
+        NA        NA        NA  0.02622 9.791e-01        NA
+ 1.333e+00 4.658e-01 3.816e+00  0.53600 5.920e-01 1.000e+00
+ 1.891e+01 6.608e+00 5.413e+01  5.47965 4.262e-08 3.409e-07
+ 1.722e+01 6.016e+00 4.928e+01  5.30461 1.129e-07 9.033e-07
+ 3.493e+00 1.220e+00 9.997e+00  2.33140 1.973e-02 1.579e-01
+ 1.819e+01 6.355e+00 5.206e+01  5.40700 6.409e-08 5.127e-07
+ 1.759e+01 6.146e+00 5.035e+01  5.34431 9.076e-08 7.261e-07
+ 4.235e+00 1.480e+00 1.212e+01  2.69024 7.140e-03 5.712e-02
+ 1.377e+00 4.811e-01 3.941e+00  0.59634 5.509e-01 1.000e+00
+        NA        NA        NA  9.49007 2.309e-21        NA
+ 3.720e-01 9.001e-02 1.537e+00 -1.36597 1.719e-01 1.000e+00
+ 1.161e-03 2.801e-04 4.811e-03 -9.31665 1.201e-20 9.606e-20
+ 4.969e-03 1.205e-03 2.048e-02 -7.34125 2.116e-13 1.693e-12
+ 6.995e-02 1.695e-02 2.886e-01 -3.67810 2.350e-04 1.880e-03
+ 4.129e-03 1.001e-03 1.702e-02 -7.59636 3.046e-14 2.437e-13
+ 2.793e-03 6.757e-04 1.155e-02 -8.12114 4.618e-16 3.695e-15
+ 9.071e-03 2.186e-03 3.764e-02 -6.47774 9.310e-11 7.448e-10
+ 5.449e-02 1.314e-02 2.260e-01 -4.00950 6.085e-05 4.868e-04
+
+--- 2. Variance Components & ICCs (Hierarchical Joint GLMM) ---
+                     scope                     metric   family sd_dataset
+ joint_4tasks_hierarchical     exact_discovery_strict binomial     4.8787
+ joint_4tasks_hierarchical exact_discovery_functional binomial     4.3908
+ joint_4tasks_hierarchical           support_recovery binomial     3.0434
+ joint_4tasks_hierarchical                    var_fpr binomial     5.2174
+ joint_4tasks_hierarchical                    var_tpr binomial     6.2465
+ joint_4tasks_hierarchical                   rel_rmse    gamma     0.8141
+ joint_4tasks_hierarchical                    test_r2     beta     1.2138
+ sd_ds_method sd_ds_seed icc_dataset icc_ds_method icc_ds_seed icc_total_re
+       1.7194  7.411e-05      0.7921       0.09839   1.828e-10       0.8905
+       2.1175  7.800e-05      0.7126       0.16575   2.249e-10       0.8784
+       3.2619  7.061e-01      0.3910       0.44911   2.105e-02       0.8611
+       2.4319  8.213e-05      0.7473       0.16236   1.852e-10       0.9097
+       2.9742  1.917e-05      0.7628       0.17292   7.183e-12       0.9357
+       0.7571  3.572e-02      0.3889       0.33634   7.488e-04       0.7260
+       1.0211  1.363e-01      0.4169       0.29498   5.256e-03       0.7171
+
+--- 3. Sensitivity Joint GLMM (Seed RE only): (1 | dataset) + (1 | ds_seed) ---
+                scope                     metric   family  link
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re     exact_discovery_strict Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re exact_discovery_functional Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re           support_recovery Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                    var_fpr Binomial logit
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                   rel_rmse    Gamma   log
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+ joint_4tasks_seed_re                    test_r2     Beta logit
+                          method is_ref  estimate std_error     ci_lo    ci_hi
+ Symbolic-LBBNN (Option A Final)   TRUE   6.88053   0.99510   4.93013  8.83093
+                      FBMS-BGNLM  FALSE  -0.93094   0.21794  -1.35811 -0.50377
+                             GAM  FALSE -10.87487   1.22842 -13.28257 -8.46717
+                           Lasso  FALSE -10.87487   1.22842 -13.28257 -8.46717
+                            MARS  FALSE -10.87487   1.22842 -13.28257 -8.46717
+                    RandomForest  FALSE -10.87487   1.22842 -13.28257 -8.46717
+                      ReLU-LBBNN  FALSE -10.87487   1.22842 -13.28257 -8.46717
+                       SR-Operon  FALSE -10.01365   0.92016 -11.81718 -8.21013
+                         SR-PySR  FALSE  -1.31205   0.22026  -1.74377 -0.88034
+ Symbolic-LBBNN (Option A Final)   TRUE   6.49907   1.00726   4.52484  8.47329
+                      FBMS-BGNLM  FALSE   0.27370   0.22368  -0.16471  0.71212
+                             GAM  FALSE -10.58830   1.21641 -12.97247 -8.20414
+                           Lasso  FALSE -10.58830   1.21641 -12.97247 -8.20414
+                            MARS  FALSE -10.58830   1.21641 -12.97247 -8.20414
+                    RandomForest  FALSE -10.58830   1.21641 -12.97247 -8.20414
+                      ReLU-LBBNN  FALSE -10.58830   1.21641 -12.97247 -8.20414
+                       SR-Operon  FALSE  -9.73928   0.91284 -11.52844 -7.95011
+                         SR-PySR  FALSE  -1.36925   0.20470  -1.77047 -0.96803
+ Symbolic-LBBNN (Option A Final)   TRUE   3.02336   0.66612   1.71777  4.32894
+                      FBMS-BGNLM  FALSE   1.15132   0.34137   0.48223  1.82042
+                             GAM  FALSE  -7.41982   0.33437  -8.07519 -6.76444
+                           Lasso  FALSE  -4.07153   0.24538  -4.55248 -3.59057
+                            MARS  FALSE  -1.44363   0.22448  -1.88361 -1.00365
+                    RandomForest  FALSE  -3.26407   0.23026  -3.71537 -2.81277
+                      ReLU-LBBNN  FALSE  -5.17143   0.27741  -5.71516 -4.62770
+                       SR-Operon  FALSE  -3.98313   0.24332  -4.46003 -3.50622
+                         SR-PySR  FALSE  -1.41061   0.22477  -1.85115 -0.97006
+ Symbolic-LBBNN (Option A Final)   TRUE  -1.80754   0.97240  -3.71344  0.09836
+                      FBMS-BGNLM  FALSE  -1.62058   0.37397  -2.35355 -0.88760
+                             GAM  FALSE   3.81873   0.16222   3.50078  4.13667
+                           Lasso  FALSE  -0.04954   0.22263  -0.48589  0.38681
+                            MARS  FALSE   0.55442   0.19666   0.16897  0.93988
+                    RandomForest  FALSE   2.36036   0.16649   2.03404  2.68668
+                      ReLU-LBBNN  FALSE   3.80198   0.16223   3.48401  4.11995
+                       SR-Operon  FALSE   2.62366   0.16504   2.30018  2.94714
+                         SR-PySR  FALSE  -3.18365   0.73549  -4.62522 -1.74209
+ Symbolic-LBBNN (Option A Final)   TRUE   0.33704   0.39948  -0.44594  1.12002
+                      FBMS-BGNLM  FALSE   0.02200   0.03691  -0.05034  0.09434
+                             GAM  FALSE   2.84224   0.05064   2.74299  2.94148
+                           Lasso  FALSE   2.89435   0.04677   2.80267  2.98602
+                            MARS  FALSE   0.94709   0.03775   0.87311  1.02108
+                    RandomForest  FALSE   3.07252   0.03779   2.99846  3.14659
+                      ReLU-LBBNN  FALSE   2.90420   0.03900   2.82777  2.98064
+                       SR-Operon  FALSE   1.23053   0.03876   1.15456  1.30650
+                         SR-PySR  FALSE   0.18227   0.03811   0.10757  0.25697
+ Symbolic-LBBNN (Option A Final)   TRUE   4.81690   0.44865   3.93754  5.69625
+                      FBMS-BGNLM  FALSE   0.03492   0.08812  -0.13779  0.20762
+                             GAM  FALSE  -4.14635   0.10169  -4.34565 -3.94704
+                           Lasso  FALSE  -2.64348   0.06881  -2.77836 -2.50860
+                            MARS  FALSE  -0.48127   0.07354  -0.62540 -0.33714
+                    RandomForest  FALSE  -2.67272   0.07439  -2.81852 -2.52692
+                      ReLU-LBBNN  FALSE  -3.14689   0.08333  -3.31022 -2.98355
+                       SR-Operon  FALSE  -2.13378   0.09288  -2.31583 -1.95172
+                         SR-PySR  FALSE  -1.96578   0.09900  -2.15981 -1.77175
+  ratio_or  ratio_lo  ratio_hi  z_value    p_value      p_adj
+        NA        NA        NA   6.9144  4.699e-12         NA
+ 3.942e-01 2.571e-01 6.042e-01  -4.2715  1.942e-05  1.553e-04
+ 1.893e-05 1.704e-06 2.103e-04  -8.8527  8.539e-19  6.831e-18
+ 1.893e-05 1.704e-06 2.103e-04  -8.8527  8.539e-19  6.831e-18
+ 1.893e-05 1.704e-06 2.103e-04  -8.8527  8.539e-19  6.831e-18
+ 1.893e-05 1.704e-06 2.103e-04  -8.8527  8.539e-19  6.831e-18
+ 1.893e-05 1.704e-06 2.103e-04  -8.8527  8.539e-19  6.831e-18
+ 4.478e-05 7.377e-06 2.719e-04 -10.8825  1.397e-27  1.118e-26
+ 2.693e-01 1.749e-01 4.146e-01  -5.9568  2.573e-09  2.058e-08
+        NA        NA        NA   6.4522  1.102e-10         NA
+ 1.315e+00 8.481e-01 2.038e+00   1.2236  2.211e-01  1.000e+00
+ 2.521e-05 2.323e-06 2.735e-04  -8.7046  3.188e-18  2.551e-17
+ 2.521e-05 2.323e-06 2.735e-04  -8.7046  3.188e-18  2.551e-17
+ 2.521e-05 2.323e-06 2.735e-04  -8.7046  3.188e-18  2.551e-17
+ 2.521e-05 2.323e-06 2.735e-04  -8.7046  3.188e-18  2.551e-17
+ 2.521e-05 2.323e-06 2.735e-04  -8.7046  3.188e-18  2.551e-17
+ 5.892e-05 9.846e-06 3.526e-04 -10.6692  1.418e-26  1.134e-25
+ 2.543e-01 1.703e-01 3.798e-01  -6.6889  2.249e-11  1.799e-10
+        NA        NA        NA   4.5388  5.658e-06         NA
+ 3.162e+00 1.620e+00 6.174e+00   3.3726  7.446e-04  5.957e-03
+ 5.993e-04 3.112e-04 1.154e-03 -22.1902 4.268e-109 3.415e-108
+ 1.705e-02 1.054e-02 2.758e-02 -16.5925  7.900e-62  6.320e-61
+ 2.361e-01 1.520e-01 3.665e-01  -6.4310  1.268e-10  1.014e-09
+ 3.823e-02 2.435e-02 6.004e-02 -14.1759  1.292e-45  1.034e-44
+ 5.676e-03 3.296e-03 9.777e-03 -18.6416  1.477e-77  1.182e-76
+ 1.863e-02 1.156e-02 3.001e-02 -16.3700  3.133e-60  2.506e-59
+ 2.440e-01 1.571e-01 3.791e-01  -6.2759  3.477e-10  2.782e-09
+        NA        NA        NA  -1.8588  6.305e-02         NA
+ 1.978e-01 9.503e-02 4.116e-01  -4.3335  1.468e-05  1.174e-04
+ 4.555e+01 3.314e+01 6.259e+01  23.5407 1.563e-122 1.250e-121
+ 9.517e-01 6.151e-01 1.472e+00  -0.2225  8.239e-01  1.000e+00
+ 1.741e+00 1.184e+00 2.560e+00   2.8192  4.815e-03  3.852e-02
+ 1.059e+01 7.645e+00 1.468e+01  14.1774  1.264e-45  1.012e-44
+ 4.479e+01 3.259e+01 6.156e+01  23.4361 1.833e-121 1.467e-120
+ 1.379e+01 9.976e+00 1.905e+01  15.8970  6.650e-57  5.320e-56
+ 4.143e-02 9.802e-03 1.752e-01  -4.3286  1.501e-05  1.200e-04
+        NA        NA        NA   0.8437  3.988e-01         NA
+ 1.022e+00 9.509e-01 1.099e+00   0.5961  5.511e-01  1.000e+00
+ 1.715e+01 1.553e+01 1.894e+01  56.1307  0.000e+00  0.000e+00
+ 1.807e+01 1.649e+01 1.981e+01  61.8821  0.000e+00  0.000e+00
+ 2.578e+00 2.394e+00 2.776e+00  25.0910 6.231e-139 4.985e-138
+ 2.160e+01 2.005e+01 2.326e+01  81.3091  0.000e+00  0.000e+00
+ 1.825e+01 1.691e+01 1.970e+01  74.4740  0.000e+00  0.000e+00
+ 3.423e+00 3.173e+00 3.693e+00  31.7474 3.447e-221 2.757e-220
+ 1.200e+00 1.114e+00 1.293e+00   4.7824  1.732e-06  1.386e-05
+        NA        NA        NA  10.7364  6.869e-27         NA
+ 1.036e+00 8.713e-01 1.231e+00   0.3963  6.919e-01  1.000e+00
+ 1.582e-02 1.296e-02 1.931e-02 -40.7753  0.000e+00  0.000e+00
+ 7.111e-02 6.214e-02 8.138e-02 -38.4147  0.000e+00  0.000e+00
+ 6.180e-01 5.350e-01 7.138e-01  -6.5447  5.962e-11  4.770e-10
+ 6.906e-02 5.969e-02 7.990e-02 -35.9298 1.047e-282 8.376e-282
+ 4.299e-02 3.651e-02 5.061e-02 -37.7624  0.000e+00  0.000e+00
+ 1.184e-01 9.868e-02 1.420e-01 -22.9724 8.798e-117 7.038e-116
+ 1.400e-01 1.153e-01 1.700e-01 -19.8573  9.538e-88  7.630e-87
+
+--- 4.1 Per-Task GLMM (kepler, M=100 seeds) ---
+  scope                     metric   family  link
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler     exact_discovery_strict Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler exact_discovery_functional Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler           support_recovery Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                    var_fpr Binomial logit
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                  test_rmse    Gamma   log
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+ kepler                    test_r2     Beta logit
+                          method is_ref  estimate std_error      ci_lo    ci_hi
+ Symbolic-LBBNN (Option A Final)   TRUE  4.085493 0.7482019  2.619e+00  5.55197
+                      FBMS-BGNLM  FALSE  0.765321 1.2786522 -1.741e+00  3.27148
+                             GAM  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                           Lasso  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                            MARS  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                    RandomForest  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                      ReLU-LBBNN  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                       SR-Operon  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                         SR-PySR  FALSE -2.293811 0.8002593 -3.862e+00 -0.72530
+ Symbolic-LBBNN (Option A Final)   TRUE  4.085493 0.7482019  2.619e+00  5.55197
+                      FBMS-BGNLM  FALSE  0.765321 1.2786522 -1.741e+00  3.27148
+                             GAM  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                           Lasso  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                            MARS  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                    RandomForest  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                      ReLU-LBBNN  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                       SR-Operon  FALSE -8.936307 1.2786525 -1.144e+01 -6.43015
+                         SR-PySR  FALSE -2.293811 0.8002593 -3.862e+00 -0.72530
+ Symbolic-LBBNN (Option A Final)   TRUE  4.850817 1.0368938  2.819e+00  6.88313
+                      FBMS-BGNLM  FALSE  0.000000 1.4663893 -2.874e+00  2.87412
+                             GAM  FALSE -7.242276 1.0966771 -9.392e+00 -5.09279
+                           Lasso  FALSE -1.219949 1.2037751 -3.579e+00  1.13945
+                            MARS  FALSE  0.000000 1.4663893 -2.874e+00  2.87412
+                    RandomForest  FALSE  0.000000 1.4663893 -2.874e+00  2.87412
+                      ReLU-LBBNN  FALSE -2.459357 1.0966771 -4.609e+00 -0.30987
+                       SR-Operon  FALSE -2.691406 1.0868002 -4.822e+00 -0.56128
+                         SR-PySR  FALSE  0.000000 1.4663893 -2.874e+00  2.87412
+ Symbolic-LBBNN (Option A Final)   TRUE -6.626183 0.9063959 -8.403e+00 -4.84965
+                      FBMS-BGNLM  FALSE  0.000000 1.2810044 -2.511e+00  2.51077
+                             GAM  FALSE  5.481019 0.9097135  3.698e+00  7.26406
+                           Lasso  FALSE  1.008177 1.0717004 -1.092e+00  3.10871
+                            MARS  FALSE  0.000000 1.2810044 -2.511e+00  2.51077
+                    RandomForest  FALSE  0.000000 1.2810044 -2.511e+00  2.51077
+                      ReLU-LBBNN  FALSE  0.000000 1.2810044 -2.511e+00  2.51077
+                       SR-Operon  FALSE  2.571135 0.9455999  7.178e-01  4.42451
+                         SR-PySR  FALSE  0.000000 1.2810044 -2.511e+00  2.51077
+ Symbolic-LBBNN (Option A Final)   TRUE -5.299355 0.0050664 -5.309e+00 -5.28943
+                      FBMS-BGNLM  FALSE  0.001675 0.0003493  9.907e-04  0.00236
+                             GAM  FALSE  2.409837 0.0075562  2.395e+00  2.42465
+                           Lasso  FALSE  2.620713 0.0074422  2.606e+00  2.63530
+                            MARS  FALSE  0.961857 0.0198102  9.230e-01  1.00068
+                    RandomForest  FALSE  3.096952 0.0098094  3.078e+00  3.11618
+                      ReLU-LBBNN  FALSE  3.052604 0.0366789  2.981e+00  3.12449
+                       SR-Operon  FALSE  1.357603 0.0688902  1.223e+00  1.49263
+                         SR-PySR  FALSE  0.027521 0.0078031  1.223e-02  0.04281
+ Symbolic-LBBNN (Option A Final)   TRUE  6.418924 0.1099237  6.203e+00  6.63437
+                      FBMS-BGNLM  FALSE -0.000832 0.1357431 -2.669e-01  0.26522
+                             GAM  FALSE -2.444196 0.1161680 -2.672e+00 -2.21651
+                           Lasso  FALSE -2.823353 0.1140708 -3.047e+00 -2.59977
+                            MARS  FALSE -0.602221 0.1321028 -8.611e-01 -0.34330
+                    RandomForest  FALSE -3.742177 0.1106791 -3.959e+00 -3.52525
+                      ReLU-LBBNN  FALSE -3.601714 0.1160358 -3.829e+00 -3.37428
+                       SR-Operon  FALSE -0.741657 0.1312005 -9.988e-01 -0.48450
+                         SR-PySR  FALSE -0.012211 0.1356911 -2.782e-01  0.25374
+  ratio_or  ratio_lo  ratio_hi    z_value    p_value      p_adj
+        NA        NA        NA  5.460e+00  4.750e-08         NA
+ 2.150e+00 1.754e-01 2.635e+01  5.985e-01  5.495e-01  1.000e+00
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.009e-01 2.102e-02 4.842e-01 -2.866e+00  4.153e-03  3.322e-02
+        NA        NA        NA  5.460e+00  4.750e-08         NA
+ 2.150e+00 1.754e-01 2.635e+01  5.985e-01  5.495e-01  1.000e+00
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.315e-04 1.073e-05 1.612e-03 -6.989e+00  2.772e-12  2.217e-11
+ 1.009e-01 2.102e-02 4.842e-01 -2.866e+00  4.153e-03  3.322e-02
+        NA        NA        NA  4.678e+00  2.894e-06         NA
+ 1.000e+00 5.647e-02 1.771e+01  0.000e+00  1.000e+00  1.000e+00
+ 7.157e-04 8.341e-05 6.141e-03 -6.604e+00  4.007e-11  3.205e-10
+ 2.952e-01 2.789e-02 3.125e+00 -1.013e+00  3.109e-01  1.000e+00
+ 1.000e+00 5.647e-02 1.771e+01  0.000e+00  1.000e+00  1.000e+00
+ 1.000e+00 5.647e-02 1.771e+01  0.000e+00  1.000e+00  1.000e+00
+ 8.549e-02 9.963e-03 7.335e-01 -2.243e+00  2.493e-02  1.994e-01
+ 6.779e-02 8.054e-03 5.705e-01 -2.476e+00  1.327e-02  1.062e-01
+ 1.000e+00 5.647e-02 1.771e+01  0.000e+00  1.000e+00  1.000e+00
+        NA        NA        NA -7.310e+00  2.662e-13         NA
+ 1.000e+00 8.121e-02 1.231e+01  0.000e+00  1.000e+00  1.000e+00
+ 2.401e+02 4.037e+01 1.428e+03  6.025e+00  1.691e-09  1.353e-08
+ 2.741e+00 3.354e-01 2.239e+01  9.407e-01  3.468e-01  1.000e+00
+ 1.000e+00 8.121e-02 1.231e+01  0.000e+00  1.000e+00  1.000e+00
+ 1.000e+00 8.121e-02 1.231e+01  0.000e+00  1.000e+00  1.000e+00
+ 1.000e+00 8.121e-02 1.231e+01  0.000e+00  1.000e+00  1.000e+00
+ 1.308e+01 2.050e+00 8.347e+01  2.719e+00  6.547e-03  5.238e-02
+ 1.000e+00 8.121e-02 1.231e+01  0.000e+00  1.000e+00  1.000e+00
+        NA        NA        NA -1.046e+03  0.000e+00         NA
+ 1.002e+00 1.001e+00 1.002e+00  4.796e+00  1.618e-06  1.295e-05
+ 1.113e+01 1.097e+01 1.130e+01  3.189e+02  0.000e+00  0.000e+00
+ 1.375e+01 1.355e+01 1.395e+01  3.521e+02  0.000e+00  0.000e+00
+ 2.617e+00 2.517e+00 2.720e+00  4.855e+01  0.000e+00  0.000e+00
+ 2.213e+01 2.171e+01 2.256e+01  3.157e+02  0.000e+00  0.000e+00
+ 2.117e+01 1.970e+01 2.275e+01  8.323e+01  0.000e+00  0.000e+00
+ 3.887e+00 3.396e+00 4.449e+00  1.971e+01  1.886e-86  1.509e-85
+ 1.028e+00 1.012e+00 1.044e+00  3.527e+00  4.204e-04  3.364e-03
+        NA        NA        NA  5.839e+01  0.000e+00         NA
+ 9.992e-01 7.658e-01 1.304e+00 -6.130e-03  9.951e-01  1.000e+00
+ 8.680e-02 6.912e-02 1.090e-01 -2.104e+01  2.813e-98  2.250e-97
+ 5.941e-02 4.750e-02 7.429e-02 -2.475e+01 3.033e-135 2.426e-134
+ 5.476e-01 4.227e-01 7.094e-01 -4.559e+00  5.146e-06  4.117e-05
+ 2.370e-02 1.908e-02 2.944e-02 -3.381e+01 1.356e-250 1.085e-249
+ 2.728e-02 2.173e-02 3.424e-02 -3.104e+01 1.573e-211 1.258e-210
+ 4.763e-01 3.683e-01 6.160e-01 -5.653e+00  1.578e-08  1.262e-07
+ 9.879e-01 7.572e-01 1.289e+00 -8.999e-02  9.283e-01  1.000e+00
+
+--- 4.2 Per-Task GLMM (sindy_3d, M=100 seeds) ---
+    scope                     metric   family  link
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d     exact_discovery_strict Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d exact_discovery_functional Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d           support_recovery Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                    var_fpr Binomial logit
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                  test_rmse    Gamma   log
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+ sindy_3d                    test_r2     Beta logit
+                          method is_ref   estimate std_error      ci_lo
+ Symbolic-LBBNN (Option A Final)   TRUE  4.8508237 1.0368966  2.819e+00
+                      FBMS-BGNLM  FALSE  0.0000000 1.4663932 -2.874e+00
+                             GAM  FALSE -9.7016385 1.4663905 -1.258e+01
+                           Lasso  FALSE -9.7016385 1.4663905 -1.258e+01
+                            MARS  FALSE -9.7016385 1.4663905 -1.258e+01
+                    RandomForest  FALSE -9.7016385 1.4663905 -1.258e+01
+                      ReLU-LBBNN  FALSE -9.7016385 1.4663905 -1.258e+01
+                       SR-Operon  FALSE -8.9363099 1.2786545 -1.144e+01
+                         SR-PySR  FALSE  0.0000000 1.4663932 -2.874e+00
+ Symbolic-LBBNN (Option A Final)   TRUE  4.8508237 1.0368966  2.819e+00
+                      FBMS-BGNLM  FALSE  0.0000000 1.4663932 -2.874e+00
+                             GAM  FALSE -9.7016385 1.4663905 -1.258e+01
+                           Lasso  FALSE -9.7016385 1.4663905 -1.258e+01
+                            MARS  FALSE -9.7016385 1.4663905 -1.258e+01
+                    RandomForest  FALSE -9.7016385 1.4663905 -1.258e+01
+                      ReLU-LBBNN  FALSE -9.7016385 1.4663905 -1.258e+01
+                       SR-Operon  FALSE -8.9363099 1.2786545 -1.144e+01
+                         SR-PySR  FALSE  0.0000000 1.4663932 -2.874e+00
+ Symbolic-LBBNN (Option A Final)   TRUE  4.8508129 1.0368920  2.819e+00
+                      FBMS-BGNLM  FALSE  0.0000000 1.4663867 -2.874e+00
+                             GAM  FALSE -8.4816793 1.2037733 -1.084e+01
+                           Lasso  FALSE -8.4816820 1.2037737 -1.084e+01
+                            MARS  FALSE  0.0000000 1.4663867 -2.874e+00
+                    RandomForest  FALSE -9.7016245 1.4663863 -1.258e+01
+                      ReLU-LBBNN  FALSE -7.9083758 1.1401673 -1.014e+01
+                       SR-Operon  FALSE -8.9363036 1.2786517 -1.144e+01
+                         SR-PySR  FALSE  0.0000000 1.4663867 -2.874e+00
+ Symbolic-LBBNN (Option A Final)   TRUE -6.9075753 0.8895362 -8.651e+00
+                      FBMS-BGNLM  FALSE  0.0000000 1.2578394 -2.465e+00
+                             GAM  FALSE  5.6873430 0.8923388  3.938e+00
+                           Lasso  FALSE  2.4533077 0.9325637  6.255e-01
+                            MARS  FALSE  0.0000000 1.2578394 -2.465e+00
+                    RandomForest  FALSE  0.0000000 1.2578394 -2.465e+00
+                      ReLU-LBBNN  FALSE  5.2543745 0.8932071  3.504e+00
+                       SR-Operon  FALSE  6.0109900 0.8919315  4.263e+00
+                         SR-PySR  FALSE  0.0000000 1.2578394 -2.465e+00
+ Symbolic-LBBNN (Option A Final)   TRUE -2.9939096 0.0023742 -2.999e+00
+                      FBMS-BGNLM  FALSE -0.0001901 0.0002507 -6.815e-04
+                             GAM  FALSE  3.6468612 0.0051633  3.637e+00
+                           Lasso  FALSE  3.6920888 0.0052401  3.682e+00
+                            MARS  FALSE  0.6986611 0.0463145  6.079e-01
+                    RandomForest  FALSE  3.3240358 0.0092578  3.306e+00
+                      ReLU-LBBNN  FALSE  2.4529529 0.0124043  2.429e+00
+                       SR-Operon  FALSE  0.6208616 0.0654929  4.925e-01
+                         SR-PySR  FALSE -0.0021158 0.0002609 -2.627e-03
+ Symbolic-LBBNN (Option A Final)   TRUE  7.4806123 0.0755527  7.333e+00
+                      FBMS-BGNLM  FALSE  0.0072275 0.1039278 -1.965e-01
+                             GAM  FALSE -4.0693171 0.0763980 -4.219e+00
+                           Lasso  FALSE -4.6110182 0.0760521 -4.760e+00
+                            MARS  FALSE -0.4946944 0.0962779 -6.834e-01
+                    RandomForest  FALSE -4.4239461 0.0761578 -4.573e+00
+                      ReLU-LBBNN  FALSE -3.6894526 0.0767889 -3.840e+00
+                       SR-Operon  FALSE -0.5484270 0.0955618 -7.357e-01
+                         SR-PySR  FALSE  0.0018308 0.1038425 -2.017e-01
+      ci_hi  ratio_or  ratio_lo  ratio_hi    z_value   p_value     p_adj
+  6.8831410        NA        NA        NA  4.678e+00 2.894e-06        NA
+  2.8741307 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.4301470 1.315e-04 1.073e-05 1.612e-03 -6.989e+00 2.772e-12 2.217e-11
+  2.8741307 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+  6.8831410        NA        NA        NA  4.678e+00 2.894e-06        NA
+  2.8741307 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.8275131 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.691e-11 2.952e-10
+ -6.4301470 1.315e-04 1.073e-05 1.612e-03 -6.989e+00 2.772e-12 2.217e-11
+  2.8741307 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+  6.8831211        NA        NA        NA  4.678e+00 2.894e-06        NA
+  2.8741180 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+ -6.1222836 2.072e-04 1.958e-05 2.193e-03 -7.046e+00 1.843e-12 1.474e-11
+ -6.1222856 2.072e-04 1.958e-05 2.193e-03 -7.046e+00 1.843e-12 1.474e-11
+  2.8741180 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+ -6.8275072 6.118e-05 3.455e-06 1.084e-03 -6.616e+00 3.690e-11 2.952e-10
+ -5.6736479 3.677e-04 3.935e-05 3.435e-03 -6.936e+00 4.029e-12 3.223e-11
+ -6.4301462 1.315e-04 1.073e-05 1.612e-03 -6.989e+00 2.772e-12 2.217e-11
+  2.8741180 1.000e+00 5.647e-02 1.771e+01  0.000e+00 1.000e+00 1.000e+00
+ -5.1640844        NA        NA        NA -7.765e+00 8.141e-15        NA
+  2.4653652 1.000e+00 8.498e-02 1.177e+01  0.000e+00 1.000e+00 1.000e+00
+  7.4363271 2.951e+02 5.133e+01 1.697e+03  6.374e+00 1.847e-10 1.478e-09
+  4.2811324 1.163e+01 1.869e+00 7.232e+01  2.631e+00 8.521e-03 6.816e-02
+  2.4653652 1.000e+00 8.498e-02 1.177e+01  0.000e+00 1.000e+00 1.000e+00
+  2.4653652 1.000e+00 8.498e-02 1.177e+01  0.000e+00 1.000e+00 1.000e+00
+  7.0050604 1.914e+02 3.324e+01 1.102e+03  5.883e+00 4.039e-09 3.231e-08
+  7.7591756 4.079e+02 7.101e+01 2.343e+03  6.739e+00 1.592e-11 1.273e-10
+  2.4653652 1.000e+00 8.498e-02 1.177e+01  0.000e+00 1.000e+00 1.000e+00
+ -2.9892560        NA        NA        NA -1.261e+03 0.000e+00        NA
+  0.0003013 9.998e-01 9.993e-01 1.000e+00 -7.582e-01 4.483e-01 1.000e+00
+  3.6569813 3.835e+01 3.797e+01 3.874e+01  7.063e+02 0.000e+00 0.000e+00
+  3.7023594 4.013e+01 3.972e+01 4.054e+01  7.046e+02 0.000e+00 0.000e+00
+  0.7894374 2.011e+00 1.837e+00 2.202e+00  1.509e+01 2.028e-51 1.622e-50
+  3.3421811 2.777e+01 2.727e+01 2.828e+01  3.591e+02 0.000e+00 0.000e+00
+  2.4772654 1.162e+01 1.134e+01 1.191e+01  1.977e+02 0.000e+00 0.000e+00
+  0.7492275 1.861e+00 1.636e+00 2.115e+00  9.480e+00 2.547e-21 2.037e-20
+ -0.0016044 9.979e-01 9.974e-01 9.984e-01 -8.110e+00 5.080e-16 4.064e-15
+  7.6286955        NA        NA        NA  9.901e+01 0.000e+00        NA
+  0.2109260 1.007e+00 8.216e-01 1.235e+00  6.954e-02 9.446e-01 1.000e+00
+ -3.9195769 1.709e-02 1.471e-02 1.985e-02 -5.326e+01 0.000e+00 0.000e+00
+ -4.4619561 9.942e-03 8.565e-03 1.154e-02 -6.063e+01 0.000e+00 0.000e+00
+ -0.3059898 6.098e-01 5.049e-01 7.364e-01 -5.138e+00 2.774e-07 2.219e-06
+ -4.2746769 1.199e-02 1.032e-02 1.392e-02 -5.809e+01 0.000e+00 0.000e+00
+ -3.5389464 2.499e-02 2.149e-02 2.904e-02 -4.805e+01 0.000e+00 0.000e+00
+ -0.3611259 5.779e-01 4.792e-01 6.969e-01 -5.739e+00 9.525e-09 7.620e-08
+  0.2053621 1.002e+00 8.173e-01 1.228e+00  1.763e-02 9.859e-01 1.000e+00
+
+--- 4.3 Per-Task GLMM (kepler_real, M=100 seeds) ---
+       scope                     metric   family  link
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real     exact_discovery_strict Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real exact_discovery_functional Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real           support_recovery Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                    var_fpr Binomial logit
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                  test_rmse    Gamma   log
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+ kepler_real                    test_r2     Beta logit
+                          method is_ref estimate std_error    ci_lo   ci_hi
+ Symbolic-LBBNN (Option A Final)   TRUE   0.6586   0.21020   0.2466  1.0706
+                      FBMS-BGNLM  FALSE  -0.1724   0.29378  -0.7482  0.4035
+                             GAM  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                           Lasso  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                            MARS  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                    RandomForest  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                      ReLU-LBBNN  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                       SR-Operon  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                         SR-PySR  FALSE   0.9093   0.33684   0.2492  1.5695
+ Symbolic-LBBNN (Option A Final)   TRUE   0.6586   0.21020   0.2466  1.0706
+                      FBMS-BGNLM  FALSE  -0.1724   0.29378  -0.7482  0.4035
+                             GAM  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                           Lasso  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                            MARS  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                    RandomForest  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                      ReLU-LBBNN  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                       SR-Operon  FALSE  -5.5094   1.05798  -7.5831 -3.4358
+                         SR-PySR  FALSE   0.9093   0.33684   0.2492  1.5695
+ Symbolic-LBBNN (Option A Final)   TRUE   0.7031   0.21172   0.2881  1.1181
+                      FBMS-BGNLM  FALSE   1.2599   0.36890   0.5369  1.9830
+                             GAM  FALSE  -5.5539   1.05829  -7.6282 -3.4797
+                           Lasso  FALSE  -5.5539   1.05829  -7.6282 -3.4797
+                            MARS  FALSE  -3.7607   0.51929  -4.7785 -2.7429
+                    RandomForest  FALSE  -4.3340   0.64711  -5.6023 -3.0656
+                      ReLU-LBBNN  FALSE  -5.5539   1.05829  -7.6282 -3.4797
+                       SR-Operon  FALSE  -1.6401   0.30640  -2.2407 -1.0396
+                         SR-PySR  FALSE   3.3824   0.77758   1.8583  4.9065
+ Symbolic-LBBNN (Option A Final)   TRUE  -2.6017   0.16071  -2.9167 -2.2867
+                      FBMS-BGNLM  FALSE  -1.6201   0.37502  -2.3552 -0.8851
+                             GAM  FALSE   3.2200   0.18205   2.8632  3.5769
+                           Lasso  FALSE  -1.2391   0.32522  -1.8765 -0.6017
+                            MARS  FALSE   0.5335   0.20619   0.1293  0.9376
+                    RandomForest  FALSE   3.0137   0.18104   2.6589  3.3685
+                      ReLU-LBBNN  FALSE   2.5084   0.18028   2.1551  2.8618
+                       SR-Operon  FALSE   0.8837   0.19678   0.4980  1.2694
+                         SR-PySR  FALSE  -3.1403   0.71296  -4.5377 -1.7429
+ Symbolic-LBBNN (Option A Final)   TRUE  -3.9912   0.03549  -4.0607 -3.9216
+                      FBMS-BGNLM  FALSE   1.1710   0.10574   0.9638  1.3783
+                             GAM  FALSE   5.2662   0.14840   4.9754  5.5571
+                           Lasso  FALSE   4.1802   0.03494   4.1117  4.2487
+                            MARS  FALSE   3.2932   0.05738   3.1808  3.4057
+                    RandomForest  FALSE   4.4485   0.06259   4.3258  4.5711
+                      ReLU-LBBNN  FALSE   4.8523   0.13758   4.5827  5.1220
+                       SR-Operon  FALSE   3.0242   0.10941   2.8098  3.2387
+                         SR-PySR  FALSE   0.3006   0.07094   0.1616  0.4397
+ Symbolic-LBBNN (Option A Final)   TRUE  10.1015   0.08402   9.9368 10.2662
+                      FBMS-BGNLM  FALSE  -2.6741   0.18340  -3.0335 -2.3146
+                             GAM  FALSE -10.1047   0.16221 -10.4226 -9.7868
+                           Lasso  FALSE  -8.3662   0.10324  -8.5686 -8.1639
+                            MARS  FALSE  -6.2819   0.10348  -6.4847 -6.0791
+                    RandomForest  FALSE  -8.7383   0.11043  -8.9548 -8.5219
+                      ReLU-LBBNN  FALSE  -8.9526   0.15734  -9.2610 -8.6442
+                       SR-Operon  FALSE  -8.0350   0.19931  -8.4257 -7.6444
+                         SR-PySR  FALSE  -1.1422   0.16327  -1.4622 -0.8222
+  ratio_or  ratio_lo  ratio_hi   z_value    p_value      p_adj
+        NA        NA        NA    3.1333  1.729e-03         NA
+ 8.417e-01 4.732e-01 1.497e+00   -0.5867  5.574e-01  1.000e+00
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 2.483e+00 1.283e+00 4.804e+00    2.6997  6.941e-03  5.552e-02
+        NA        NA        NA    3.1333  1.729e-03         NA
+ 8.417e-01 4.732e-01 1.497e+00   -0.5867  5.574e-01  1.000e+00
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 4.048e-03 5.090e-04 3.220e-02   -5.2075  1.914e-07  1.531e-06
+ 2.483e+00 1.283e+00 4.804e+00    2.6997  6.941e-03  5.552e-02
+        NA        NA        NA    3.3209  8.974e-04         NA
+ 3.525e+00 1.711e+00 7.264e+00    3.4153  6.370e-04  5.096e-03
+ 3.872e-03 4.866e-04 3.082e-02   -5.2480  1.537e-07  1.230e-06
+ 3.872e-03 4.866e-04 3.082e-02   -5.2480  1.537e-07  1.230e-06
+ 2.327e-02 8.409e-03 6.439e-02   -7.2419  4.424e-13  3.539e-12
+ 1.312e-02 3.689e-03 4.662e-02   -6.6974  2.121e-11  1.697e-10
+ 3.872e-03 4.866e-04 3.082e-02   -5.2480  1.537e-07  1.230e-06
+ 1.940e-01 1.064e-01 3.536e-01   -5.3529  8.654e-08  6.923e-07
+ 2.944e+01 6.413e+00 1.352e+02    4.3499  1.362e-05  1.090e-04
+        NA        NA        NA  -16.1888  6.046e-59         NA
+ 1.979e-01 9.488e-02 4.127e-01   -4.3201  1.559e-05  1.247e-04
+ 2.503e+01 1.752e+01 3.576e+01   17.6872  5.261e-70  4.209e-69
+ 2.896e-01 1.531e-01 5.479e-01   -3.8100  1.390e-04  1.112e-03
+ 1.705e+00 1.138e+00 2.554e+00    2.5872  9.675e-03  7.740e-02
+ 2.036e+01 1.428e+01 2.904e+01   16.6469  3.186e-62  2.549e-61
+ 1.229e+01 8.629e+00 1.749e+01   13.9138  5.224e-44  4.179e-43
+ 2.420e+00 1.645e+00 3.559e+00    4.4907  7.097e-06  5.678e-05
+ 4.327e-02 1.070e-02 1.750e-01   -4.4046  1.060e-05  8.477e-05
+        NA        NA        NA -112.4523  0.000e+00         NA
+ 3.225e+00 2.622e+00 3.968e+00   11.0745  1.669e-28  1.335e-27
+ 1.937e+02 1.448e+02 2.591e+02   35.4874 7.688e-276 6.150e-275
+ 6.538e+01 6.105e+01 7.002e+01  119.6260  0.000e+00  0.000e+00
+ 2.693e+01 2.406e+01 3.013e+01   57.3978  0.000e+00  0.000e+00
+ 8.550e+01 7.562e+01 9.665e+01   71.0705  0.000e+00  0.000e+00
+ 1.280e+02 9.777e+01 1.677e+02   35.2688 1.766e-272 1.413e-271
+ 2.058e+01 1.661e+01 2.550e+01   27.6412 3.562e-168 2.849e-167
+ 1.351e+00 1.175e+00 1.552e+00    4.2377  2.259e-05  1.807e-04
+        NA        NA        NA  120.2213  0.000e+00         NA
+ 6.897e-02 4.814e-02 9.880e-02  -14.5807  3.729e-48  2.984e-47
+ 4.089e-05 2.975e-05 5.619e-05  -62.2948  0.000e+00  0.000e+00
+ 2.326e-04 1.900e-04 2.848e-04  -81.0348  0.000e+00  0.000e+00
+ 1.870e-03 1.527e-03 2.290e-03  -60.7059  0.000e+00  0.000e+00
+ 1.603e-04 1.291e-04 1.991e-04  -79.1300  0.000e+00  0.000e+00
+ 1.294e-04 9.506e-05 1.761e-04  -56.9004  0.000e+00  0.000e+00
+ 3.239e-04 2.192e-04 4.787e-04  -40.3142  0.000e+00  0.000e+00
+ 3.191e-01 2.317e-01 4.395e-01   -6.9959  2.635e-12  2.108e-11
+
+--- 4.4 Per-Task GLMM (friedman_3layer, M=100 seeds) ---
+           scope                     metric   family  link
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer     exact_discovery_strict Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer exact_discovery_functional Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer           support_recovery Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                    var_fpr Binomial logit
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                  test_rmse    Gamma   log
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+ friedman_3layer                    test_r2     Beta logit
+                          method is_ref estimate std_error     ci_lo     ci_hi
+ Symbolic-LBBNN (Option A Final)   TRUE  0.52859  0.206320   0.12420  0.932977
+                      FBMS-BGNLM  FALSE -1.61793  0.308558  -2.22270 -1.013155
+                             GAM  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                           Lasso  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                            MARS  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                    RandomForest  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                      ReLU-LBBNN  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                       SR-Operon  FALSE -5.37940  1.057220  -7.45155 -3.307253
+                         SR-PySR  FALSE -5.37940  1.057220  -7.45155 -3.307253
+ Symbolic-LBBNN (Option A Final)   TRUE  1.14268  0.232528   0.68693  1.598437
+                      FBMS-BGNLM  FALSE  1.01673  0.400069   0.23260  1.800868
+                             GAM  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                           Lasso  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                            MARS  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                    RandomForest  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                      ReLU-LBBNN  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                       SR-Operon  FALSE -5.99349  1.062643  -8.07627 -3.910709
+                         SR-PySR  FALSE -5.99349  1.062643  -8.07627 -3.910709
+ Symbolic-LBBNN (Option A Final)   TRUE  4.06983  0.637695   2.81995  5.319712
+                      FBMS-BGNLM  FALSE  1.18448  1.177604  -1.12363  3.492582
+                             GAM  FALSE -5.73798  0.712181  -7.13385 -4.342102
+                           Lasso  FALSE -4.72550  0.681207  -6.06067 -3.390337
+                            MARS  FALSE -0.79159  0.753851  -2.26913  0.685962
+                    RandomForest  FALSE -2.60553  0.665818  -3.91053 -1.300524
+                      ReLU-LBBNN  FALSE -9.34799  1.216552 -11.73243 -6.963547
+                       SR-Operon  FALSE -5.59944  0.706975  -6.98512 -4.213772
+                         SR-PySR  FALSE -8.16231  0.921402  -9.96826 -6.356363
+ Symbolic-LBBNN (Option A Final)   TRUE -5.70373  0.700670  -7.07704 -4.330419
+                      FBMS-BGNLM  FALSE -0.63650  1.156811  -2.90386  1.630845
+                             GAM  FALSE  4.68677  0.704759   3.30544  6.068095
+                           Lasso  FALSE  2.06524  0.745140   0.60477  3.525716
+                            MARS  FALSE  1.10834  0.810497  -0.48024  2.696911
+                    RandomForest  FALSE -0.63650  1.156811  -2.90386  1.630845
+                      ReLU-LBBNN  FALSE 12.06367  1.162088   9.78598 14.341364
+                       SR-Operon  FALSE  2.42321  0.731977   0.98853  3.857883
+                         SR-PySR  FALSE -0.63650  1.156811  -2.90386  1.630845
+ Symbolic-LBBNN (Option A Final)   TRUE  0.03247  0.007454   0.01786  0.047079
+                      FBMS-BGNLM  FALSE -0.02083  0.007646  -0.03582 -0.005841
+                             GAM  FALSE  0.46317  0.008034   0.44742  0.478918
+                           Lasso  FALSE  0.91871  0.008089   0.90285  0.934565
+                            MARS  FALSE  0.06495  0.007600   0.05006  0.079848
+                    RandomForest  FALSE  0.74538  0.007997   0.72970  0.761052
+                      ReLU-LBBNN  FALSE  1.05713  0.012897   1.03186  1.082412
+                       SR-Operon  FALSE  0.78161  0.012817   0.75649  0.806733
+                         SR-PySR  FALSE  0.95201  0.012249   0.92800  0.976014
+ Symbolic-LBBNN (Option A Final)   TRUE  2.97107  0.017743   2.93629  3.005843
+                      FBMS-BGNLM  FALSE  0.05016  0.017249   0.01635  0.083971
+                             GAM  FALSE -1.00308  0.018455  -1.03925 -0.966906
+                           Lasso  FALSE -2.14451  0.019485  -2.18270 -2.106317
+                            MARS  FALSE -0.13074  0.017231  -0.16451 -0.096964
+                    RandomForest  FALSE -1.67526  0.018466  -1.71145 -1.639068
+                      ReLU-LBBNN  FALSE -2.60811  0.043791  -2.69393 -2.522276
+                       SR-Operon  FALSE -1.78408  0.031531  -1.84588 -1.722279
+                         SR-PySR  FALSE -2.25461  0.032865  -2.31902 -2.190191
+  ratio_or  ratio_lo  ratio_hi   z_value   p_value     p_adj
+        NA        NA        NA    2.5620 1.041e-02        NA
+ 1.983e-01 1.083e-01 3.631e-01   -5.2435 1.575e-07 1.260e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+ 4.611e-03 5.805e-04 3.662e-02   -5.0883 3.614e-07 2.891e-06
+        NA        NA        NA    4.9142 8.916e-07        NA
+ 2.764e+00 1.262e+00 6.055e+00    2.5414 1.104e-02 8.833e-02
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+ 2.495e-03 3.108e-04 2.003e-02   -5.6402 1.699e-08 1.359e-07
+        NA        NA        NA    6.3821 1.747e-10        NA
+ 3.269e+00 3.251e-01 3.287e+01    1.0058 3.145e-01 1.000e+00
+ 3.221e-03 7.976e-04 1.301e-02   -8.0569 7.825e-16 6.260e-15
+ 8.866e-03 2.333e-03 3.370e-02   -6.9370 4.006e-12 3.205e-11
+ 4.531e-01 1.034e-01 1.986e+00   -1.0501 2.937e-01 1.000e+00
+ 7.386e-02 2.003e-02 2.724e-01   -3.9133 9.105e-05 7.284e-04
+ 8.714e-05 8.029e-06 9.457e-04   -7.6840 1.542e-14 1.234e-13
+ 3.700e-03 9.256e-04 1.479e-02   -7.9203 2.370e-15 1.896e-14
+ 2.852e-04 4.686e-05 1.736e-03   -8.8586 8.104e-19 6.483e-18
+        NA        NA        NA   -8.1404 3.940e-16        NA
+ 5.291e-01 5.481e-02 5.108e+00   -0.5502 5.822e-01 1.000e+00
+ 1.085e+02 2.726e+01 4.319e+02    6.6502 2.928e-11 2.342e-10
+ 7.887e+00 1.831e+00 3.398e+01    2.7716 5.578e-03 4.462e-02
+ 3.029e+00 6.186e-01 1.483e+01    1.3675 1.715e-01 1.000e+00
+ 5.291e-01 5.481e-02 5.108e+00   -0.5502 5.822e-01 1.000e+00
+ 1.735e+05 1.778e+04 1.692e+06   10.3810 3.025e-25 2.420e-24
+ 1.128e+01 2.687e+00 4.736e+01    3.3105 9.313e-04 7.450e-03
+ 5.291e-01 5.481e-02 5.108e+00   -0.5502 5.822e-01 1.000e+00
+        NA        NA        NA    4.3558 1.326e-05        NA
+ 9.794e-01 9.648e-01 9.942e-01   -2.7239 6.452e-03 5.161e-02
+ 1.589e+00 1.564e+00 1.614e+00   57.6512 0.000e+00 0.000e+00
+ 2.506e+00 2.467e+00 2.546e+00  113.5703 0.000e+00 0.000e+00
+ 1.067e+00 1.051e+00 1.083e+00    8.5468 1.266e-17 1.013e-16
+ 2.107e+00 2.074e+00 2.141e+00   93.2075 0.000e+00 0.000e+00
+ 2.878e+00 2.806e+00 2.952e+00   81.9662 0.000e+00 0.000e+00
+ 2.185e+00 2.131e+00 2.241e+00   60.9813 0.000e+00 0.000e+00
+ 2.591e+00 2.529e+00 2.654e+00   77.7239 0.000e+00 0.000e+00
+        NA        NA        NA  167.4499 0.000e+00        NA
+ 1.051e+00 1.016e+00 1.088e+00    2.9082 3.636e-03 2.908e-02
+ 3.667e-01 3.537e-01 3.803e-01  -54.3513 0.000e+00 0.000e+00
+ 1.171e-01 1.127e-01 1.217e-01 -110.0581 0.000e+00 0.000e+00
+ 8.774e-01 8.483e-01 9.076e-01   -7.5871 3.271e-14 2.617e-13
+ 1.873e-01 1.806e-01 1.942e-01  -90.7229 0.000e+00 0.000e+00
+ 7.367e-02 6.761e-02 8.028e-02  -59.5586 0.000e+00 0.000e+00
+ 1.680e-01 1.579e-01 1.787e-01  -56.5824 0.000e+00 0.000e+00
+ 1.049e-01 9.837e-02 1.119e-01  -68.6028 0.000e+00 0.000e+00
+
