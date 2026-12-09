@@ -186,7 +186,7 @@ When all binary indicators are fixed to some states $\hat{\gamma}_{jk}^{(l)} \in
     \node[anchor=west, font=\footnotesize] at (12.90, -2.85) {Input-Skip Concatenation ($\bm{x}_i$)};
   \end{tikzpicture}%
   }
-  \caption{Neuro-Symbolic Input-Skip LBBNN architecture under pure-LRT single-prior inference. Raw covariates $\bm{x}_i \in \mathbb{R}^p$ enter Layer~1 and are concatenated directly via input-skip pathways to each subsequent hidden layer $\tilde{\bm{u}}_i^{(l-1)} = [\bm{u}_i^{(l-1)}, \bm{x}_i]^\top$. Hidden neurons host a heterogeneous library of domain-safe continuous primitives (including the logarithmic--exponential $\sigma_{\text{clog}} \to \sigma_{\exp}$ fractional power-law pathway). Thick solid lines denote surviving active paths in $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ feeding into the $Q$-dimensional distributional readout predictor $\hat{\bm{\eta}}(\bm{x}_i) \in \mathbb{R}^Q$, while faint dotted lines denote pruned connections.}
+  \caption{Neuro-Symbolic Input-Skip LBBNN architecture under pure-LRT single-prior inference. Raw covariates $\bm{x}_i \in \mathbb{R}^p$ enter Layer~1 and are concatenated via input-skip pathways to every hidden layer hosting heterogeneous domain-safe primitives (including the $\sigma_{\text{clog}} \to \sigma_{\exp}$ power-law pathway). Solid lines denote surviving active paths in $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ feeding into $\hat{\bm{\eta}}(\bm{x}_i) \in \mathbb{R}^Q$; dotted lines denote pruned connections.}
   \label{fig:architecture}
 \end{figure}
 
@@ -222,7 +222,7 @@ where $\delta_0$ denotes the Dirac point mass at zero. Crucially, unlike earlier
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig1_priors_and_dynamics.pdf}
-  \caption{Mathematical priors, pure-LRT training dynamics, and matched Stage-I to Stage-II ablation across $10$ seeds under the universal single-prior configuration. (a) Prior inclusion probability $\pi_{jk}^{(l)}$ versus operator complexity cost $c(\sigma)$ across layers $l \in \{1, 2, 3\}$ (Equation~\eqref{eq:symbolic_prior}). (b) Pure-LRT annealing and decoupled Adam learning-rate schedules across variational epochs ($0\%$ burn-in, linear KL ramp over the first $30\%$ of epochs, and final-$30\%$ cosine decay to $0.1\eta_{w0}$ for weights and $0.5\eta_{\lambda 0}$ for decoupled $2.5\times$ logits). (c) Exact symbolic recovery progression from Raw MPM through Fixed-Mask MAP, Unified Top-Down Laplace Pruning, and Conditional MAP Farey Snapping on Synthetic Kepler, 3D SINDy, and Friedman \#1.}
+  \caption{Priors, pure-LRT schedules, and matched ablation under the universal single-prior configuration. (a) Prior inclusion probability $\pi_{jk}^{(l)}$ versus operator complexity cost $c(\sigma)$ across layers (Equation~\eqref{eq:symbolic_prior}). (b) Pure-LRT linear KL warmup and decoupled cosine learning-rate schedules. (c) Matched $10$-seed Stage-I to Stage-II exact symbolic recovery progression across Synthetic Kepler, 3D SINDy, and Friedman \#1.}
   \label{fig:priors_dynamics}
 \end{figure}
 
@@ -346,13 +346,13 @@ We employ a two-hidden-layer Input-Skip \texttt{Symbolic-LBBNN} with sizes $(10,
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig2_kepler_3stage.pdf}
-  \caption{Kepler's Third Law recovery across $M = 100$ Monte Carlo replications on synthetic data ($p = 10$) and the NASA Exoplanet Archive ($p = 8$, $n = 939$) under the universal single-prior configuration. (a) Progression of the full-vector $L_1$ exponent error $\|\hat{\bm{w}} - \bm{w}^*\|_1$ (relative to $w_{M_*}^* = 1/3$, $w_T^* = 2/3$, and $0$ for confounders on the dominant active monomial) across Stage~I raw MPM ($n = 10$ matched seeds), Stage~II unified pruned MAP, and Stage~II conditional MAP Farey snapping, showing group means $\pm 95\%$ confidence intervals. (b) Held-out test RMSE comparing \texttt{Symbolic-LBBNN} against \texttt{ReLU-LBBNN} ($21.1\times$ and $147.9\times$ arithmetic mean reductions). (c) Distribution of active MPM edges on the NASA Exoplanet Archive.}
+  \caption{Kepler's Third Law recovery across $M = 100$ replications on synthetic data ($p = 10$) and the NASA Exoplanet Archive ($p = 8$, $n = 939$). (a) Full-vector $L_1$ exponent error $\|\hat{\bm{w}} - \bm{w}^*\|_1$ across Stage~I raw MPM ($n = 10$), Stage~II pruned MAP, and conditional MAP Farey snapping (means $\pm 95\%$ CIs). (b) Held-out test RMSE versus \texttt{ReLU-LBBNN}. (c) Distribution of active MPM edges on the NASA Exoplanet Archive.}
   \label{fig:kepler_3stage}
 \end{figure}
 
 \begin{table}[t!]
 \centering
-\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +6.419$, $\hat{\sigma}_{\text{seed}} = 0.144$) on Benchmark 1 (Synthetic Kepler's Third Law, $p = 10$, $\sigma = 0.005$) across $M = 100$ matched seeds. Support Rec denotes exact recovery of $\{M_*, T\}$ with zero noise covariates; Exact Law requires both exact support and $L_1$ exponent error $< 10^{-3}$; Exponent Error for \texttt{SR-Operon} summarizes the $n = 90$ splits emitting a valid power-law monomial (matching Appendix~\ref{app:glmm_full}, Table~\ref{tab:glmm_app_kepler}); Active Terms counts simplified additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $1.96\,(0.40)$ active MPM synaptic edges). Superscripts on \texttt{Exact Law} (Binomial GLMM) and \texttt{Test RMSE} (Gamma GLMM, Table~\ref{tab:glmm_app_kepler}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\caption{Benchmark 1 (Synthetic Kepler's Third Law, $p = 10$, $\sigma = 0.005$, $M = 100$ seeds): Mean (SD) performance and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, $p$-value) relative to \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +6.419$, $\hat{\sigma}_{\text{seed}} = 0.144$).}
 \label{tab:kepler_syn}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcccccccc}
@@ -372,7 +372,7 @@ Method & Support Rec & Exact Law & Exponent Error & Var FPR & Active Terms & Tes
 \end{tabular}%
 }
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize Note: The $1.002\times$ ($p < .001^{***}$) Gamma RMSE contrast for \texttt{FBMS-BGNLM} reflects a negligible $0.2\%$ difference at the $\sigma = 0.0050$ oracle floor owing to near-zero paired variance.}
+\parbox{\textwidth}{\scriptsize Note: \texttt{Support Rec}: exact $\{M_*, T\}$ with zero confounders; \texttt{Exact Law}: exact support and $L_1$ error $< 10^{-3}$; \texttt{SR-Operon} exponent error summarizes $n = 90$ valid monomials; \texttt{Active Terms} $|\mathcal{A}|$ omits black-box ensembles (\texttt{ReLU-LBBNN} retains $1.96\,(0.40)$ edges). Superscripts on \texttt{Exact Law} (Binomial) and \texttt{Test RMSE} (Gamma, Table~\ref{tab:glmm_app_kepler}) show Wald significance ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$); the $1.002\times$ ($p < .001^{***}$) \texttt{FBMS-BGNLM} RMSE contrast reflects a negligible $0.2\%$ difference at the $\sigma = 0.0050$ oracle floor owing to near-zero paired variance.}
 \end{table}
 
 \subsubsection{Results}
@@ -389,13 +389,13 @@ To test whether pure-LRT \texttt{Symbolic-LBBNN} can rediscover Kepler's third l
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig3_exoplanet_discovery.pdf}
-  \caption{Empirical discovery of Kepler's Third Law on the NASA Exoplanet Archive ($n = 939$, $p = 8$) under the universal single-prior configuration. (a) Stratified display of observed semi-major axis $a$ (AU) versus normalized orbital period $T$ (Earth years) on logarithmic axes across stellar mass tiers ($M_* < 0.7\,M_\odot$, $0.7 \le M_* \le 1.3\,M_\odot$, and $M_* > 1.3\,M_\odot$), overlaid with Kepler's law contours ($0.3, 1.0, 2.0\,M_\odot$) and annotated performance ($\mathrm{RMSE} = 0.0187\,\text{AU}$, $66\%$ strict zero-confounder recovery, $97.2\%$ Full-Cov VI $95\%$ PI coverage). (b) MPM active-path selection frequency across all $8$ candidate astrophysical covariates over $M = 100$ splits (point estimates and $95\%$ Wilson score confidence intervals).}
+  \caption{Empirical discovery of Kepler's Third Law on the NASA Exoplanet Archive ($n = 939$, $p = 8$) under the universal single-prior configuration. (a) Observed semi-major axis $a$ versus normalized orbital period $T$ stratified by stellar mass tier with theoretical Kepler contours. (b) MPM active-path selection frequency across all $8$ candidate covariates ($95\%$ Wilson score CIs).}
   \label{fig:exoplanet_real}
 \end{figure}
 
 \begin{table}[t!]
 \centering
-\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +10.101$, $\hat{\sigma}_{\text{seed}} < 0.001$) on Benchmark 2 (NASA Exoplanet Archive, $n = 939$, $p = 8$) across $M = 100$ matched train/test splits. Exact Law requires exact zero-confounder $\{M_*, T\}$ support and $L_1$ exponent error $< 10^{-2}$ against theoretical exponents $1/3$ and $2/3$; Exponent Error for \texttt{SR-PySR} ($n = 98$) and \texttt{SR-Operon} ($n = 10$) summarizes splits emitting a valid power-law monomial (matching Appendix~\ref{app:glmm_full}, Table~\ref{tab:glmm_app_exoplanet}); Active Terms counts simplified additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $33.39\,(11.93)$ active MPM synaptic edges). Superscripts on \texttt{Support Rec} (Binomial GLMM), \texttt{Exact Law} (Binomial GLMM), and \texttt{Test RMSE} (Gamma GLMM, Table~\ref{tab:glmm_app_exoplanet}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\caption{Benchmark 2 (NASA Exoplanet Archive, $n = 939$, $p = 8$, $M = 100$ splits): Mean (SD) performance and Beta GLMM out-of-sample $R^2$ log-odds contrasts relative to \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +10.101$, $\hat{\sigma}_{\text{seed}} < 0.001$).}
 \label{tab:kepler_real}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcccccccc}
@@ -415,7 +415,7 @@ Method & Support Rec & Exact Law & Exponent Error & Var FPR & Active Terms & Tes
 \end{tabular}%
 }
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize $^{\dagger}$Conditional on recovered zero-confounder splits ($66/100$; overall median \texttt{Exp Err} $= 0.0049$, median $\mathrm{RMSE} = 0.0177\,\text{AU}$, \texttt{Var TPR} $= 1.000$), \texttt{Symbolic-LBBNN} achieves \texttt{Exp Err} $= 0.0044 \pm 0.0011$, $\hat{w}_{M_*} = 0.3291 \pm 0.0014$, $\hat{w}_T = 0.6665 \pm 0.0008$ ($47/66$ exact $2/3$), and $\mathrm{RMSE} = 0.0180 \pm 0.0060\,\text{AU}$ (vs.\ $0.0199 \pm 0.0088\,\text{AU}$ on the $34$ splits retaining a small collinear confounder term). Un-clamped arithmetic $R^2$ for \texttt{ReLU-LBBNN} and \texttt{GAM} is skewed by wide-orbit outliers (medians $0.927$ and $0.981$).}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Exact Law}: exact $\{M_*, T\}$ support and $L_1$ error $< 10^{-2}$; exponent error for \texttt{SR-PySR} ($n = 98$) and \texttt{SR-Operon} ($n = 10$) covers valid monomials; \texttt{ReLU-LBBNN} retains $33.39\,(11.93)$ edges. On its $66$ exact splits (overall median \texttt{Exp Err} $0.0049$, median RMSE $0.0177\,\text{AU}$, TPR $1.000$), \texttt{Symbolic-LBBNN} achieves \texttt{Exp Err} $0.0044 \pm 0.0011$, $\hat{w}_{M_*} = 0.3291 \pm 0.0014$, $\hat{w}_T = 0.6665 \pm 0.0008$ ($47/66$ exact $2/3$), and RMSE $0.0180 \pm 0.0060\,\text{AU}$ (vs.\ $0.0199 \pm 0.0088\,\text{AU}$ on $34$ collinear splits); un-clamped \texttt{ReLU-LBBNN}/\texttt{GAM} $R^2$ medians are $0.927$/$0.981$. Superscripts on \texttt{Support Rec}, \texttt{Exact Law} (Binomial), and \texttt{Test RMSE} (Gamma, Table~\ref{tab:glmm_app_exoplanet}) denote Wald significance ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
 \end{table}
 
 \subsubsection{Results}
@@ -437,13 +437,13 @@ where $X_1, \dots, X_5$ are true signal variables and $X_6, \dots, X_{10}$ are i
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig4_friedman_nonlinear.pdf}
-  \caption{Friedman nonlinear benchmark results across $M = 100$ Monte Carlo replications for 3-layer \texttt{Symbolic-LBBNN} under the universal single-prior configuration. (a) Distribution of active symbolic sub-expression occurrences per covariate $X_1, \dots, X_{10}$, showing means $\pm 95\%$ CIs and separation between true signals $X_1, \dots, X_5$ (mean $1.16$ active terms per signal: $X_1, X_2, X_4, X_5$ in $100\%$ of seeds, $X_3$ in $99\%$) and noise covariates $X_6, \dots, X_{10}$ (mean $0.002$; only $X_9$ retained once in $100$ seeds). (b) Joint distribution of MPM active-path network density ($97.5\%$ pruned, mean density $2.51\%$) and held-out test RMSE ($n_{\text{test}} = 300$, mean RMSE $1.033$, median $1.019$) with a $95\%$ bivariate data ellipse relative to the oracle noise floor $\sigma = 1.00$.}
+  \caption{Friedman \#1 nonlinear benchmark results across $M = 100$ replications for 3-layer \texttt{Symbolic-LBBNN}. (a) Active symbolic sub-expression occurrences per covariate $X_1, \dots, X_{10}$ (means $\pm 95\%$ CIs). (b) Joint distribution of MPM active-path density and held-out test RMSE ($n_{\text{test}} = 300$) with a $95\%$ bivariate data ellipse relative to the oracle noise floor $\sigma = 1.00$.}
   \label{fig:friedman_results}
 \end{figure}
 
 \begin{table}[t!]
 \centering
-\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against 3-layer \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +2.971$, $\hat{\sigma}_{\text{seed}} = 0.077$) on Benchmark 3 (Friedman \#1 Nonlinear Benchmark, $p = 10$, $\sigma = 1.000$) across $M = 100$ matched seeds. Strict / Func Exact reports strict closed-form polynomial-and-sine recovery alongside functionally equivalent exact discovery ($R^2_{\text{clean}} > 0.995$); Active Terms counts simplified non-intercept additive readout terms $|\mathcal{A}|$ (omitted for black-box ensembles; \texttt{ReLU-LBBNN} retains $157.35\,(12.69)$ active MPM synaptic edges). Superscripts on \texttt{Exact Var} (Binomial GLMM), \texttt{Strict Exact} (Binomial GLMM), and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$).}
+\caption{Benchmark 3 (Friedman \#1, $p = 10$, $\sigma = 1.000$, $M = 100$ seeds): Mean (SD) performance and Beta GLMM out-of-sample $R^2$ log-odds contrasts relative to 3-layer \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +2.971$, $\hat{\sigma}_{\text{seed}} = 0.077$).}
 \label{tab:friedman_results}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccccc}
@@ -463,7 +463,7 @@ Method & TPR / FPR & Exact Var & Strict / Func Exact & Terms & Test RMSE & Test 
 \end{tabular}%
 }
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Symbolic-LBBNN} prunes $31.20$ raw MPM edges down to $11.48 \pm 2.74$ active post-training edges ($2.51\%$ density, $97.5\%$ pruned) and $|\mathcal{A}| = 3.48 \pm 0.87$ simplified additive readout terms, lifting strict exact equation discovery from $0.0\%$ (pre-snap) to $63.0\%$ ($76.0\%$ functional exact; median $\mathrm{RMSE} = 1.0187$). Among \texttt{FBMS-BGNLM}'s $65$ non-strict functionally-exact seeds ($90.0\%$ functional vs.\ $25.0\%$ strict), $60/65$ replace $20(X_3 - 0.5)^2$ with a 1-term trigonometric surrogate (e.g., $\sin(\pi X_3)$ in $46$ seeds), $5/65$ drop the quadratic term or use a square-root hybrid, and its $25$ strict-exact seeds expand $(X_3 - 0.5)^2$ into $X_3 + X_3^2$ (contributing to $4.48$ terms).}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Strict / Func Exact} reports closed-form polynomial-and-sine recovery alongside functional equivalence ($R^2_{\text{clean}} > 0.995$); \texttt{Terms} counts non-intercept terms $|\mathcal{A}|$ (\texttt{ReLU-LBBNN} retains $157.35\,(12.69)$ edges); superscripts on \texttt{Exact Var}, \texttt{Strict Exact}, and \texttt{Test RMSE} (Table~\ref{tab:glmm_app_friedman}) show Wald significance ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$). \texttt{Symbolic-LBBNN} achieves median RMSE $1.0187$ ($0.0\% \to 63.0\%$ strict exact via snapping); among \texttt{FBMS-BGNLM}'s $65$ non-strict functionally-exact seeds, $60/65$ substitute a 1-term trigonometric surrogate (e.g., $\sin(\pi X_3)$ in $46$ seeds), while its $25$ strict-exact seeds expand $(X_3 - 0.5)^2$ into $X_3 + X_3^2$.}
 \end{table}
 
 \subsubsection{Results}
@@ -490,13 +490,13 @@ We fit a single joint multi-output \texttt{Symbolic-LBBNN} with $n^{(L)} = Q = 3
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig5_sindy_3d.pdf}
-  \caption{Multivariate 3D R\"ossler--Lorenz SINDy benchmark results across $M = 100$ matched seeds ($p = 6$, $q = 3$, $\sigma = 0.05$) under the universal single-prior configuration. (a) Joint support recovery across the 3 ODEs, exact 3-equation symbolic system discovery, and mean out-of-sample $R^2$ (with Binomial GLMM significance relative to \texttt{Symbolic-LBBNN}). (b) Beta GLMM out-of-sample $R^2$ log-odds contrasts $\Delta\hat{\eta}_m$ ($95\%$ Wald CIs) relative to \texttt{Symbolic-LBBNN}.}
+  \caption{Multivariate 3D R\"ossler--Lorenz SINDy results across $M = 100$ seeds ($p = 6$, $q = 3$, $\sigma = 0.05$). (a) Joint 3-ODE support recovery, exact system discovery, and mean test $R^2$ (Binomial GLMM significance vs.\ \texttt{Symbolic-LBBNN}). (b) Beta GLMM out-of-sample $R^2$ log-odds contrasts ($95\%$ Wald CIs).}
   \label{fig:sindy_3d}
 \end{figure}
 
 \begin{table}[t!]
 \centering
-\caption{Summary performance (Mean and SD) and Beta GLMM out-of-sample $R^2$ log-odds contrasts ($\Delta\hat{\eta}_m$ [95\% CI], odds ratio $\mathrm{OR}_{R^2} = e^{\Delta\hat{\eta}_m}$, and $p$-value) against joint multi-output \texttt{Symbolic-LBBNN} (Ref $\hat{\eta}_0 = +7.481$, $\hat{\sigma}_{\text{seed}} = 0.023$) on Benchmark 4 (Multivariate 3D SINDy, $p = 6$, $q = 3$, $\sigma = 0.05$) across $M = 100$ matched seeds. Exact System requires simultaneous recovery of all three ODE supports with zero noise covariates and noiseless $R^2 > 0.9985$; Active Terms counts simplified non-intercept additive readout terms $|\mathcal{A}|$ summed across the 3 ODEs (omitted for black-box ensembles). Superscripts on \texttt{Exact System} (Binomial GLMM) and \texttt{Test RMSE} (Gamma GLMM, Appendix~\ref{app:glmm_full}) indicate Wald significance relative to \texttt{Symbolic-LBBNN} ($^{***}\,p<.001$, $^{\text{ns}}\,p\ge .05$).}
+\caption{Benchmark 4 (Multivariate 3D SINDy, $p = 6$, $q = 3$, $\sigma = 0.05$, $M = 100$ seeds): Mean (SD) performance and Beta GLMM out-of-sample $R^2$ log-odds contrasts relative to joint \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +7.481$, $\hat{\sigma}_{\text{seed}} = 0.023$).}
 \label{tab:sindy_3d}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccccc}
@@ -516,7 +516,7 @@ Method & Joint Support & Exact System & Var FPR & Active Terms & Test RMSE & Tes
 \end{tabular}%
 }
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize $^{\dagger}$Joint multi-output \texttt{Symbolic-LBBNN} ($Q = 3$) prunes $49.39$ raw MPM edges down to $12.81 \pm 0.72$ active edges and $7.37 \pm 0.75$ simplified non-intercept additive readout terms summed across all three ODEs, matching the $\sigma = 0.050$ oracle floor (median $\mathrm{RMSE} = 0.0500$); black-box \texttt{ReLU-LBBNN} retains $133.07\,(11.62)$ active MPM synaptic edges. The $0.998\times$ ($p < .001^{***}$) Gamma RMSE contrast for \texttt{SR-PySR} reflects a negligible $0.2\%$ difference at the $\sigma = 0.0500$ oracle floor owing to near-zero paired variance.}
+\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Exact System}: simultaneous 3-ODE support recovery with zero confounders and $R^2_{\text{clean}} > 0.9985$; \texttt{Active Terms} sums non-intercept terms $|\mathcal{A}|$ across 3 ODEs (\texttt{ReLU-LBBNN} retains $133.07\,(11.62)$ edges). \texttt{Symbolic-LBBNN} prunes $49.39$ raw edges to $12.81 \pm 0.72$ (median RMSE $0.0500$). Superscripts on \texttt{Exact System} and \texttt{Test RMSE} (Table~\ref{tab:glmm_app_sindy}) show Wald significance ($^{***}\,p<.001$, $^{\text{ns}}\,p\ge .05$); the $0.998\times$ ($p < .001^{***}$) \texttt{SR-PySR} RMSE contrast reflects a negligible $0.2\%$ difference at the $\sigma = 0.0500$ oracle floor owing to near-zero paired variance.}
 \end{table}
 
 \subsubsection{Results}
@@ -528,7 +528,7 @@ As shown in Figure~\ref{fig:sindy_3d} and Table~\ref{tab:sindy_3d}, a single joi
 \begin{figure}[t!]
   \centering
   \includegraphics[width=\textwidth]{figures_continuous/fig6_baseline_comparisons.pdf}
-  \caption{Cross-benchmark synthesis and held-out uncertainty calibration across $M = 100$ matched seeds: (a) Synthetic Kepler exact support and exact rational law rates ($95\%$ Wilson score CIs); (b) NASA Exoplanet Archive ($n = 939$) out-of-sample test RMSE (geometric mean circles + $95\%$ CI, arithmetic mean open diamonds); (c) Friedman \#1 exact support, functional exact, and strict exact recovery rates ($95\%$ Wilson score CIs); and (d) Empirical coverage of nominal $95\%$ full-covariance Cholesky VI held-out predictive intervals ($y^*$), epistemic mean CIs ($f_{\text{true}}$), and $\beta$ readout/monomial parameter CIs across all four continuous benchmarks.}
+  \caption{Cross-benchmark synthesis and held-out UQ calibration across $M = 100$ seeds: (a) Synthetic Kepler exact support and rational law rates ($95\%$ Wilson CIs); (b) NASA Exoplanet Archive test RMSE (geometric and arithmetic means); (c) Friedman \#1 exact support, functional exact, and strict exact rates; and (d) empirical coverage of nominal $95\%$ full-covariance Cholesky VI predictive, epistemic mean, and $\beta$ intervals.}
   \label{fig:baseline_synthesis}
 \end{figure}
 
@@ -540,7 +540,7 @@ This Stage~II-b default is backed by a $2{,}000$-run hierarchical GLMM across al
 
 \begin{table}[t!]
 \centering
-\caption{Full $100$-seed held-out full-covariance Cholesky VI uncertainty calibration and sharpness audit via Equations~\eqref{eq:fullcov_vi_family}--\eqref{eq:cavi_noise} across the $400$ cached Stage~II-a models under the universal single-prior configuration (Mean across $100$ test sets; mean active unlocked dimension $k_{\text{free}} \in \{1.04, 13.41, 3.20, 7.12\}$; fitting runtime $3.00\text{--}4.27\,\text{s}$ per seed; $\beta$ CI evaluated across exact/near-exact structural matches $n$).}
+\caption{Full $100$-seed held-out uncertainty calibration and sharpness audit under Stage~II-b full-covariance Cholesky VI and CAVI noise updates (Equations~\eqref{eq:fullcov_vi_family}--\eqref{eq:cavi_noise}; mean $k_{\text{free}} \in \{1.04, 13.41, 3.20, 7.12\}$, fit time $3.00\text{--}4.27\,\text{s}$ per seed; $\beta$ CI evaluated over $n$ exact/near-exact matches).}
 \label{tab:uq_calibration}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcccccccc}
