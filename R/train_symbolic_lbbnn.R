@@ -4773,11 +4773,25 @@ post_train_conditional_posterior <- function(LBBNN,
     H_mat <- 0.5 * (H_mat + t(H_mat))
     ee_h <- eigen(H_mat, symmetric = TRUE)
     eig_floor <- max(1e-6, 1.0 / prior_var)
-    eig_vals <- pmax(ee_h$values, eig_floor)
+    min_hessian_eig <- as.numeric(min(ee_h$values))
+    hessian_jitter_used <- isTRUE(any(!is.finite(ee_h$values)) || any(ee_h$values < eig_floor))
+    eig_vals <- ifelse(is.finite(ee_h$values), pmax(ee_h$values, eig_floor), eig_floor)
     Sigma_num <- ee_h$vectors %*% diag(1.0 / eig_vals, nrow = k_free, ncol = k_free) %*% t(ee_h$vectors)
     Sigma_num <- 0.5 * (Sigma_num + t(Sigma_num))
-    L_num <- t(chol(Sigma_num))
-    L_num[upper.tri(L_num)] <- 0.0
+    L_num <- tryCatch({
+      L_tmp <- t(chol(Sigma_num))
+      L_tmp[upper.tri(L_tmp)] <- 0.0
+      L_tmp
+    }, error = function(e1) {
+      hessian_jitter_used <<- TRUE
+      tryCatch({
+        L_tmp <- t(chol(Sigma_num + diag(1e-8, nrow = k_free, ncol = k_free)))
+        L_tmp[upper.tri(L_tmp)] <- 0.0
+        L_tmp
+      }, error = function(e2) {
+        ee_h$vectors %*% diag(1.0 / sqrt(eig_vals), nrow = k_free, ncol = k_free)
+      })
+    })
 
     # Refresh exact CAVI (invgamma_a, invgamma_b) under fitted N(theta_map, Sigma_num)
     torch::with_no_grad({
@@ -4811,6 +4825,8 @@ post_train_conditional_posterior <- function(LBBNN,
       L = L_num,
       Sigma = Sigma_num,
       H = H_mat,
+      min_hessian_eig = min_hessian_eig,
+      hessian_jitter_used = hessian_jitter_used,
       invgamma_a = ig_a,
       invgamma_b = ig_b,
       param_map = pmap,

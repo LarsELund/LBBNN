@@ -24,6 +24,7 @@ COL_WHITE  <- "#FFFFFF"
 
 args <- commandArgs(trailingOnly = TRUE)
 data_dir <- if (length(args) >= 1L) args[1L] else "results_fullcov_vi_final_100seeds"
+stage2b_dir <- if (length(args) >= 2L) args[2L] else ""
 
 ptd      <- readRDS(file.path(data_dir, "paper_table_data.rds"))
 opt_list <- ptd$opt_list
@@ -31,6 +32,24 @@ task_dfs <- ptd$task_dfs
 glmm_pt  <- ptd$per_task_glmm
 joint_fe <- ptd$joint_fe
 uq_df    <- ptd$uq_df
+if (nzchar(stage2b_dir) && file.exists(file.path(stage2b_dir, "stage2b_all_backends_2000runs.csv"))) {
+  s2b_all <- utils::read.csv(file.path(stage2b_dir, "stage2b_all_backends_2000runs.csv"), stringsAsFactors = FALSE)
+  s2b_fc <- s2b_all[s2b_all$backend == "fullcov_vi", , drop = FALSE]
+  for (i in seq_len(nrow(uq_df))) {
+    bm <- uq_df$benchmark[i]
+    sub <- s2b_fc[s2b_fc$benchmark == bm, , drop = FALSE]
+    if (nrow(sub) > 0L) {
+      set.seed(42)
+      b_cov <- replicate(2000L, mean(sample(sub$pi95_cov, replace = TRUE)))
+      qs <- stats::quantile(b_cov, c(0.025, 0.975), names = FALSE)
+      uq_df$pi95_cov[i] <- mean(sub$pi95_cov)
+      uq_df$pi95_cov_lo[i] <- qs[1L]
+      uq_df$pi95_cov_hi[i] <- qs[2L]
+      uq_df$ci95_mean_cov[i] <- if (all(is.na(sub$ci95_mean_cov))) NA_real_ else mean(sub$ci95_mean_cov, na.rm = TRUE)
+      uq_df$beta_ci95_cov[i] <- if (all(is.na(sub$beta_ci95_cov))) NA_real_ else mean(sub$beta_ci95_cov, na.rm = TRUE)
+    }
+  }
+}
 abl_sum  <- ptd$abl_df
 abl_raw  <- utils::read.csv(file.path(data_dir, "ablation_c0_10seeds.csv"), stringsAsFactors = FALSE)
 raw_real_b <- utils::read.csv("results_baselines/kepler_real/raw_kepler_real_baselines.csv", stringsAsFactors = FALSE)

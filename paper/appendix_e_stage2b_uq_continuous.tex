@@ -1,0 +1,104 @@
+\section{Comparison of Modular Stage~II-b Conditional Posterior Backends}
+\label{app:stage2b_uq}
+
+Because Phase~II decouples structural refinement (Stage~II-a) from conditional weight-only posterior approximation (Stage~II-b), any posterior family conditioned on the identical pruned and Farey-snapped submodel $\mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$ can be benchmarked without re-running Phase~I. To select the Stage~II-b backend on principled statistical grounds, we cached all $400$ final Stage~II-a graphs across all four continuous benchmarks and evaluated all five implemented conditional posterior backends strictly paired under the identical Gaussian slab prior ($\sigma_w = 5.0$) and Jeffreys noise prior ($N = 2{,}000$ runs): full-covariance Cholesky Gaussian VI (\texttt{fullcov\_vi}), diagonal mean-field Gaussian VI (\texttt{meanfield\_vi}), full-subnetwork autograd Hessian Laplace (\texttt{full\_laplace}), joint RealNVP normalizing flows (\texttt{mnf}), and last-layer fixed-feature Student-$t_{\nu_r}$ readout posteriors (\texttt{readout\_laplace}).
+
+\begin{table}[htbp]
+\centering
+\caption{Strictly paired comparison of all five modular Stage~II-b conditional posterior backends across all $400$ cached Stage~II-a models ($4$ continuous benchmarks $\times$ $100$ seeds $= 2{,}000$ runs; identical $\sigma_w = 5.0$ and Jeffreys noise prior). Mean values across $100$ held-out test sets per benchmark are reported alongside GLMM contrast significance relative to \texttt{fullcov\_vi} ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$ from per-task paired \texttt{glmmTMB} models).}
+\label{tab:stage2b_backends_desc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Benchmark & Stage~II-b Backend & 95\% PI Cov & $|\text{Cov}-0.95|$ & 95\% PI Width & Test NLL & Mean 95\% CI Cov & $\beta$ 95\% CI Cov & Fit Time (s) \\
+\midrule
+Synthetic Kepler & \textbf{Full-Cov Cholesky VI} (Ref) & $0.947$ & $0.0135$ & $0.0195$ & $-3.8766$ & $0.917$ & $0.899$ & $3.00$ \\
+ & Mean-Field VI & $0.948$$^{\text{ns}}$ & $0.0129$ & $0.0195$ & $-3.8766$ & $0.907$$^{\text{ns}}$ & $0.889$ & $2.98$ \\
+ & Full-Subnetwork Laplace & $0.947$$^{\text{ns}}$ & $0.0134$ & $0.0195$ & $-3.8766$ & $0.910$$^{\text{ns}}$ & $0.889$ & $0.02$ \\
+ & Joint MNF (RealNVP) & $0.948$$^{\text{ns}}$ & $0.0127$ & $0.0195$ & $-3.8766$ & $0.909$$^{\text{ns}}$ & $0.889$ & $3.42$ \\
+ & Readout Student-$t$ & $0.948$$^{\text{ns}}$ & $0.0133$ & $0.0196$ & $-3.8766$ & $0.895$$^{\text{ns}}$ & $0.879$ & $0.10$ \\
+\midrule
+NASA Exoplanets & \textbf{Full-Cov Cholesky VI} (Ref) & $0.972$ & $0.0221$ & $0.0649$ & $-2.4383$ & --- & --- & $3.85$ \\
+ & Mean-Field VI & $0.972$$^{\text{ns}}$ & $0.0221$ & $0.0650$ & $-2.4395$$^{\text{ns}}$ & --- & --- & $3.81$ \\
+ & Full-Subnetwork Laplace & $0.972$$^{**}$ & $0.0230$ & $0.0653$ & $-2.4710$$^{**}$ & --- & --- & $0.03$ \\
+ & Joint MNF (RealNVP) & $0.972$$^{\text{ns}}$ & $0.0223$ & $0.0649$ & $-2.4431$$^{\text{ns}}$ & --- & --- & $5.92$ \\
+ & Readout Student-$t$ & $0.972$$^{\text{ns}}$ & $0.0222$ & $0.0650$ & $-2.5068$$^{\text{ns}}$ & --- & --- & $0.09$ \\
+\midrule
+Friedman \#1 (3L) & \textbf{Full-Cov Cholesky VI} (Ref) & $0.946$ & $0.0119$ & $4.0065$ & $1.4517$ & $0.834$ (ex.\ $0.927$) & $0.898$ & $4.27$ \\
+ & Mean-Field VI & $0.946$$^{\text{ns}}$ & $0.0118$ & $4.0157$ & $1.4517$$^{\text{ns}}$ & $0.838$$^{\text{ns}}$ (ex.\ $0.910$) & $0.578$ & $4.40$ \\
+ & Full-Subnetwork Laplace & $0.968$$^{**}$ & $0.0273$ & $39.2619$ & $2.3413$$^{***}$ & $0.794$$^{***}$ (ex.\ $0.808$) & $0.898$ & $0.04$ \\
+ & Joint MNF (RealNVP) & $0.947$$^{\text{ns}}$ & $0.0112$ & $4.0118$ & $1.4517$$^{\text{ns}}$ & $0.835$$^{\text{ns}}$ (ex.\ $0.916$) & $0.891$ & $6.28$ \\
+ & Readout Student-$t$ & $0.946$$^{\text{ns}}$ & $0.0111$ & $4.0022$ & $1.4519$$^{\text{ns}}$ & $0.763$$^{***}$ (ex.\ $0.854$) & $0.922$ & $0.11$ \\
+\midrule
+3D SINDy ($q=3$) & \textbf{Full-Cov Cholesky VI} (Ref) & $0.948$ & $0.0068$ & $0.1962$ & $-1.5736$ & $0.952$ & $0.966$ & $4.15$ \\
+ & Mean-Field VI & $0.948$$^{\text{ns}}$ & $0.0067$ & $0.1966$ & $-1.5736$$^{\text{ns}}$ & $0.946$$^{\text{ns}}$ & $0.966$ & $4.12$ \\
+ & Full-Subnetwork Laplace & $0.968$$^{***}$ & $0.0184$ & $1696.0045$ & $1.3832$$^{***}$ & $0.916$$^{***}$ & $0.968$ & $0.05$ \\
+ & Joint MNF (RealNVP) & $0.948$$^{\text{ns}}$ & $0.0066$ & $0.1963$ & $-1.5736$$^{\text{ns}}$ & $0.948$$^{\text{ns}}$ & $0.958$ & $6.37$ \\
+ & Readout Student-$t$ & $0.949$$^{*}$ & $0.0068$ & $0.1964$ & $-1.5736$$^{\text{ns}}$ & $0.914$$^{***}$ & $0.968$ & $0.12$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Joint Cross-Benchmark Stage~II-b Mixed-Effects Model (\texttt{glmmTMB}) fixed-effect contrasts relative to \texttt{fullcov\_vi} (Ref) across all $400$ cached models ($N = 2{,}000$ paired runs for PI metrics/NLL/runtime; $N = 1{,}500$ simulated runs for epistemic mean CI coverage). Estimates report contrast $\hat{\beta}_m$ [95\% Wald CI], exponentiated odds ratio or multiplicative factor $e^{\hat{\beta}_m}$ (for logit/log links), and two-sided Wald $p$-value. Every model achieved convergence code $0$ and positive-definite Hessians.}
+\label{tab:stage2b_glmm_joint}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+Metric (Family, Link; $N$) & Stage~II-b Backend & $\hat{\beta}_0$ / $\hat{\beta}_m$ [95\% CI] & Ratio / OR & Wald $z$ & $p$-value \\
+\midrule
+$\Delta$ Test NLL (\texttt{Gaussian}, id.) ($N=2000$) & Full-Cov Cholesky VI & $-0.0000$ [$-0.5324, +0.5324$] & Ref & $-0.00$ & --- \\
+ & Mean-Field VI & $-0.0003$ [$-0.7508, +0.7503$] & --- & $-0.00$ & $0.999^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $+0.9534$ [$+0.2029, +1.7040$] & --- & $+2.49$ & $0.013^{*}$ \\
+ & Joint MNF (RealNVP) & $-0.0012$ [$-0.7518, +0.7494$] & --- & $-0.00$ & $0.997^{\text{ns}}$ \\
+ & Readout Student-$t$ & $-0.0171$ [$-0.7676, +0.7335$] & --- & $-0.04$ & $0.964^{\text{ns}}$ \\
+\midrule
+Epistemic Mean 95\% CI Cov (\texttt{Beta}, logit) ($N=1500$) & Full-Cov Cholesky VI & $+2.720$ [$+1.876, +3.564$] & Ref & $+6.32$ & --- \\
+ & Mean-Field VI & $+0.379$ [$+0.134, +0.623$] & $1.460$ & $+3.04$ & $0.002^{**}$ \\
+ & Full-Subnetwork Laplace & $-0.339$ [$-0.624, -0.054$] & $0.713$ & $-2.33$ & $0.020^{*}$ \\
+ & Joint MNF (RealNVP) & $+0.389$ [$+0.143, +0.636$] & $1.476$ & $+3.10$ & $0.002^{**}$ \\
+ & Readout Student-$t$ & $-0.380$ [$-0.635, -0.124$] & $0.684$ & $-2.91$ & $0.004^{**}$ \\
+\midrule
+Friedman Exact Mean 95\% CI Cov (\texttt{Beta}, logit) ($N=315$) & Full-Cov Cholesky VI & $+3.216$ [$+2.812, +3.621$] & Ref & $+15.58$ & --- \\
+ & Mean-Field VI & $-0.255$ [$-0.493, -0.017$] & $0.775$ & $-2.10$ & $0.035^{*}$ \\
+ & Full-Subnetwork Laplace & $-1.906$ [$-2.363, -1.449$] & $0.149$ & $-8.18$ & $<.001^{***}$ \\
+ & Joint MNF (RealNVP) & $-0.158$ [$-0.416, +0.099$] & $0.854$ & $-1.21$ & $0.228^{\text{ns}}$ \\
+ & Readout Student-$t$ & $-0.857$ [$-1.137, -0.578$] & $0.424$ & $-6.01$ & $<.001^{***}$ \\
+\midrule
+95\% PI Cov (\texttt{Beta}, logit) ($N=2000$) & Full-Cov Cholesky VI & $+3.111$ [$+2.644, +3.578$] & Ref & $+13.05$ & --- \\
+ & Mean-Field VI & $+0.001$ [$-0.595, +0.597$] & $1.001$ & $+0.00$ & $0.998^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $+0.512$ [$-0.090, +1.114$] & $1.669$ & $+1.67$ & $0.096^{\text{ns}}$ \\
+ & Joint MNF (RealNVP) & $+0.010$ [$-0.586, +0.605$] & $1.010$ & $+0.03$ & $0.975^{\text{ns}}$ \\
+ & Readout Student-$t$ & $+0.008$ [$-0.587, +0.604$] & $1.008$ & $+0.03$ & $0.978^{\text{ns}}$ \\
+\midrule
+95\% PI $|\text{Cov}-0.95|$ (\texttt{Gamma}, log) ($N=2000$) & Full-Cov Cholesky VI & $-4.533$ [$-4.928, -4.138$] & Ref & $-22.48$ & --- \\
+ & Mean-Field VI & $-0.031$ [$-0.364, +0.302$] & $0.969\times$ & $-0.18$ & $0.854^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $+0.554$ [$+0.219, +0.888$] & $1.740\times$ & $+3.25$ & $0.001^{**}$ \\
+ & Joint MNF (RealNVP) & $-0.047$ [$-0.380, +0.287$] & $0.955\times$ & $-0.27$ & $0.784^{\text{ns}}$ \\
+ & Readout Student-$t$ & $-0.041$ [$-0.374, +0.292$] & $0.960\times$ & $-0.24$ & $0.810^{\text{ns}}$ \\
+\midrule
+95\% PI Width (\texttt{Gamma}, log) ($N=2000$) & Full-Cov Cholesky VI & $-1.7308$ [$-4.4033, +0.9417$] & Ref & $-1.27$ & --- \\
+ & Mean-Field VI & $+0.0013$ [$-2.2914, +2.2941$] & $1.001\times$ & $+0.00$ & $0.999^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $+2.8386$ [$+0.5436, +5.1335$] & $17.091\times$ & $+2.42$ & $0.015^{*}$ \\
+ & Joint MNF (RealNVP) & $+0.0006$ [$-2.2922, +2.2933$] & $1.001\times$ & $+0.00$ & $1.000^{\text{ns}}$ \\
+ & Readout Student-$t$ & $+0.0008$ [$-2.2919, +2.2936$] & $1.001\times$ & $+0.00$ & $0.999^{\text{ns}}$ \\
+\midrule
+$\beta$ Param.\ 95\% CI Cov (\texttt{Beta}, logit) ($N=1310$) & Full-Cov Cholesky VI & $+1.961$ [$+1.573, +2.350$] & Ref & $+9.91$ & --- \\
+ & Mean-Field VI & $-0.482$ [$-0.975, +0.011$] & $0.617$ & $-1.92$ & $0.055^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $-0.011$ [$-0.500, +0.479$] & $0.989$ & $-0.04$ & $0.966^{\text{ns}}$ \\
+ & Joint MNF (RealNVP) & $-0.043$ [$-0.533, +0.447$] & $0.958$ & $-0.17$ & $0.863^{\text{ns}}$ \\
+ & Readout Student-$t$ & $+0.012$ [$-0.477, +0.502$] & $1.013$ & $+0.05$ & $0.960^{\text{ns}}$ \\
+\midrule
+Post-Training Runtime (\texttt{Gamma}, log) ($N=2000$) & Full-Cov Cholesky VI & $+1.330$ [$+1.149, +1.512$] & Ref & $+14.36$ & --- \\
+ & Mean-Field VI & $+0.002$ [$-0.133, +0.138$] & $1.002\times$ & $+0.03$ & $0.974^{\text{ns}}$ \\
+ & Full-Subnetwork Laplace & $-4.683$ [$-4.819, -4.547$] & $0.009\times$ & $-67.72$ & $<.001^{***}$ \\
+ & Joint MNF (RealNVP) & $+0.344$ [$+0.208, +0.480$] & $1.411\times$ & $+4.98$ & $<.001^{***}$ \\
+ & Readout Student-$t$ & $-3.591$ [$-3.727, -3.456$] & $0.028\times$ & $-51.93$ & $<.001^{***}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Across Tables~\ref{tab:stage2b_backends_desc} and~\ref{tab:stage2b_glmm_joint}, full-covariance Cholesky Gaussian VI (\texttt{fullcov\_vi}) is the clear overall winner among the five Stage~II-b backends. First, \texttt{full\_laplace} fails whenever local MAP curvature exhibits negative or near-zero Hessian eigenvalues along collinear ridges ($98\%$ on 3D SINDy and $8\%$ on Friedman \#1, inflating PI widths to $1{,}696.0$ and $39.26$, worsening $\Delta$ Test NLL by $+0.953$, $p = .013^*$, and dropping Friedman exact epistemic coverage to $0.808$, $\mathrm{OR} = 0.149$, $p < .001^{***}$). Second, \texttt{readout\_laplace} freezes inner-layer parameters, losing epistemic coverage across nonlinear multi-layer tasks ($\mathrm{OR} = 0.684$, $p = .004^{**}$; $0.854$ vs.\ $0.927$ on exact Friedman \#1, $p < .001^{***}$; $0.914$ vs.\ $0.952$ on 3D SINDy, $p < .001^{***}$). Third, while \texttt{meanfield\_vi} and \texttt{mnf} show a pooled logit shift on \texttt{ci95\_mean\_cov} from Beta dispersion weighting across Kepler's $0/1$ boundaries (Table~\ref{tab:stage2b_backends_desc} shows \texttt{fullcov\_vi} matches or leads in raw means on Kepler [$0.917$] and 3D SINDy [$0.952$]), ignoring parameter correlations causes \texttt{meanfield\_vi} to under-cover Friedman \#1 readout coefficients ($0.578$ vs.\ $0.898$, per-task $\mathrm{OR} = 0.325$, $p < .001^{***}$) and exact epistemic coverage ($0.910$ vs.\ $0.927$, $p = .035^*$). Finally, \texttt{mnf} yields no NLL or exact epistemic gain ($p \ge .228^{\text{ns}}$) at $1.411\times$ higher runtime ($p < .001^{***}$).
