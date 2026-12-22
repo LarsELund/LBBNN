@@ -326,7 +326,7 @@ The conditional distribution and canonical link function $g(\cdot)$ in Equation~
 
 \textbf{Strictly positive continuous errors on $(0, \infty)$ (\texttt{Test RMSE} and $L_1$ exponent error).} Modeled via a Gamma GLMM with log link, $Y_{sm} \mid b_s^{(\text{seed})} \sim \mathrm{Gamma}(\mu_{sm}, \phi_m)$ with method-specific log-dispersion (and $10^{-8}$ floor for exact zero $L_1$ exponent errors prior to log-Gamma fitting), so $\exp(\beta_0)$ represents the baseline geometric mean of \texttt{Symbolic-LBBNN} and $\exp(\beta_m)$ quantifies the exact multiplicative error ratio relative to \texttt{Symbolic-LBBNN}.
 
-\textbf{Out-of-sample coefficient of determination on $(0, 1)$ (\texttt{Test $R^2$}).} Modeled via a Beta GLMM with logit link, using method-specific precision ($\log \phi_m = \gamma_m$, $Y_{sm} \mid b_s^{(\text{seed})} \sim \mathrm{Beta}(\mu_{sm}\phi_m, (1 - \mu_{sm})\phi_m)$) whenever identifiable (NASA Exoplanets and Friedman \#1) and falling back to shared precision ($\log \phi_m = \gamma_0$) when near-boundary $R^2$ groups have near-zero variance (Synthetic Kepler and 3D SINDy). Whereas descriptive summary tables report true un-clamped out-of-sample $R_{sm}^2 = 1 - \mathrm{SSE}_{\text{test}} / \mathrm{SST}_{\text{test}}$, the Beta GLMM clamps only exact $[0, 1]$ boundary observations via $Y_{sm} = \min(\max(R_{sm}^2, 10^{-6}), 1 - 10^{-6}) \in (0, 1)$ so interior observations retain their exact empirical variance ratios without Smithson--Verkuilen distortion. Here, a negative log-odds contrast $\Delta\hat{\eta}_m < 0$ ($\mathrm{OR}_{R^2} = \exp(\Delta\hat{\eta}_m) < 1$) indicates lower explained-variance odds than \texttt{Symbolic-LBBNN}. This Beta GLMM serves as the standardized predictive contrast reported in the final column of Tables~\ref{tab:kepler_syn}--\ref{tab:sindy_3d}, while full Gamma GLMM RMSE regression tables appear in Appendix~\ref{app:glmm_full}.
+\textbf{Out-of-sample coefficient of determination on $(0, 1)$ (\texttt{Test $R^2$}).} Modeled via a Beta GLMM with logit link, using method-specific precision ($\log \phi_m = \gamma_m$, $Y_{sm} \mid b_s^{(\text{seed})} \sim \mathrm{Beta}(\mu_{sm}\phi_m, (1 - \mu_{sm})\phi_m)$) whenever identifiable (NASA Exoplanets and Friedman \#1) and falling back to shared precision ($\log \phi_m = \gamma_0$) when near-boundary $R^2$ groups have near-zero variance (Synthetic Kepler and 3D SINDy). Whereas descriptive summary tables report true un-clamped out-of-sample $R_{sm}^2 = 1 - \mathrm{SSE}_{\text{test}} / \mathrm{SST}_{\text{test}}$, the Beta GLMM clamps only exact $[0, 1]$ boundary observations via $Y_{sm} = \min(\max(R_{sm}^2, 10^{-6}), 1 - 10^{-6}) \in (0, 1)$ so interior observations retain their exact empirical variance ratios without Smithson--Verkuilen distortion. Here, a negative log-odds contrast $\Delta\hat{\eta}_m < 0$ ($\mathrm{OR}_{R^2} = \exp(\Delta\hat{\eta}_m) < 1$) indicates lower explained-variance odds than \texttt{Symbolic-LBBNN}. This Beta GLMM serves as the standardized predictive contrast reported in Tables~\ref{tab:kepler_syn}, \ref{tab:kepler_real}, and~\ref{tab:sindy_3d} (and across all four benchmarks in Appendix~\ref{app:glmm_full}), while full Gamma GLMM RMSE regression tables appear in Appendix~\ref{app:glmm_full}.
 
 \textbf{Binary indicators in $\{0, 1\}$ and bounded proportions in $[0, 1]$ (\texttt{Support Rec}, \texttt{Exact Law}, \texttt{Exact System}, \texttt{TPR}, and \texttt{FPR}).} Modeled via a Binomial GLMM with logit link under weakly informative priors $\eta_m \sim \mathcal{N}(0, 2.5^2)$ in \texttt{glmmTMB} to regularize boundary $0\%$ and $100\%$ recovery rates, yielding finite log-odds contrasts and Wald $p$-values. Descriptive binomial confidence intervals reported throughout the prose and figures are $95\%$ Wilson score intervals.
 
@@ -441,29 +441,29 @@ where $X_1, \dots, X_5$ are true signal variables and $X_6, \dots, X_{10}$ are i
   \label{fig:friedman_results}
 \end{figure}
 
-\begin{table}[t!]
+\begin{table}[ht!]
 \centering
-\caption{Benchmark 3 (Friedman \#1, $p = 10$, $\sigma = 1.000$, $M = 100$ seeds): Mean (SD) performance and Beta GLMM out-of-sample $R^2$ log-odds contrasts relative to 3-layer \texttt{Symbolic-LBBNN} ($\hat{\eta}_0 = +2.971$, $\hat{\sigma}_{\text{seed}} = 0.077$).}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\caption{Benchmark 3 (Friedman~\#1, $p = 10$, $\sigma = 1.0$, $M = 100$ seeds): Mean (SD) performance; conventions as in Table~\ref{tab:kepler_syn} (GLMM contrasts in Table~\ref{tab:glmm_app_friedman}).}
 \label{tab:friedman_results}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{lccccccc}
+\begin{tabular}{@{}llllll@{}}
 \toprule
-Method & TPR / FPR & Exact Var & Strict / Func Exact & Terms & Test RMSE & Test $R^2$ & Beta GLMM ($R^2$) $\Delta\hat{\eta}_m$ [95\% CI] ($\mathrm{OR}$, $p$) \\
+Method & Support Rec & Exact Eq & Var FPR & Terms & Test RMSE \\
 \midrule
-\texttt{Symbolic-LBBNN} (Ref)$^{\dagger}$ & 0.998 / 0.002 & 0.980 (0.141) & 0.630 / 0.760 & 3.48 (0.87) & 1.033 (0.085) & 0.951 (0.010) & Ref ($\hat{\eta}_0 = +2.971$) \\
-\texttt{FBMS-BGNLM} (Parallel, JBIC) & 1.000 / 0.000 & $1.000\,(0.000)^{\text{ns}}$ & $0.250^{***}$ / 0.900 & 4.48 (0.56) & $1.012\,(0.041)^{**}$ & 0.953 (0.005) & $+0.050$ [$+0.016, +0.084$] ($1.051$, $p = .004^{**}$) \\
-\texttt{MARS} (Degree 2) & 1.000 / 0.010 & $0.950\,(0.219)^{\text{ns}}$ & $0.000^{***}$ / 0.000 & 18.82 (0.70) & $1.103\,(0.043)^{***}$ & 0.945 (0.005) & $-0.131$ [$-0.165, -0.097$] ($0.877$, $p < .001^{***}$) \\
-\texttt{GAM} (Penalized Splines) & 1.000 / 0.276 & $0.200\,(0.402)^{***}$ & $0.000^{***}$ / 0.000 & 15.63 (1.37) & $1.643\,(0.086)^{***}$ & 0.877 (0.014) & $-1.003$ [$-1.039, -0.967$] ($0.367$, $p < .001^{***}$) \\
-\texttt{RandomForest} & 0.954 / 0.000 & $0.770\,(0.423)^{***}$ & $0.000^{***}$ / 0.000 & --- & $2.177\,(0.099)^{***}$ & 0.785 (0.016) & $-1.675$ [$-1.711, -1.639$] ($0.187$, $p < .001^{***}$) \\
-\texttt{SR-Operon} (Native C++ + MDL) & 0.848 / 0.040 & $0.220\,(0.416)^{***}$ & $0.000^{***}$ / 0.000 & 7.07 (12.14) & $2.258\,(0.249)^{***}$ & 0.766 (0.051) & $-1.784$ [$-1.846, -1.722$] ($0.168$, $p < .001^{***}$) \\
-\texttt{Lasso} (CV $\lambda_{\text{1se}}$) & 0.892 / 0.028 & $0.370\,(0.485)^{***}$ & $0.000^{***}$ / 0.000 & 4.60 (0.78) & $2.590\,(0.124)^{***}$ & 0.695 (0.027) & $-2.145$ [$-2.183, -2.106$] ($0.117$, $p < .001^{***}$) \\
-\texttt{SR-PySR} (Evolutionary) & 0.736 / 0.000 & $0.020\,(0.141)^{***}$ & $0.000^{***}$ / 0.000 & 5.21 (3.19) & $2.677\,(0.271)^{***}$ & 0.671 (0.065) & $-2.255$ [$-2.319, -2.190$] ($0.105$, $p < .001^{***}$) \\
-\texttt{ReLU-LBBNN} & 1.000 / 1.000 & $0.000\,(0.000)^{***}$ & $0.000^{***}$ / 0.000 & --- & $2.975\,(0.355)^{***}$ & 0.592 (0.107) & $-2.608$ [$-2.694, -2.522$] ($0.074$, $p < .001^{***}$) \\
+\texttt{Symbolic-LBBNN} (Ref) & 0.980 (0.141) & 0.630 (0.485) & 0.002 (0.020) & 3.48 (0.87) & 1.033 (0.085) \\
+\texttt{FBMS-BGNLM} (JBIC) & $1.000\,(0.000)^{\text{ns}}$ & $0.250\,(0.435)^{***}$ & 0.000 (0.000) & 4.48 (0.56) & $1.012\,(0.041)^{**}$ \\
+\texttt{MARS} (deg.~2) & $0.950\,(0.219)^{\text{ns}}$ & $0.000\,(0.000)^{***}$ & 0.010 (0.044) & 18.82 (0.70) & $1.103\,(0.043)^{***}$ \\
+\texttt{GAM} & $0.200\,(0.402)^{***}$ & $0.000\,(0.000)^{***}$ & 0.276 (0.212) & 15.63 (1.37) & $1.643\,(0.086)^{***}$ \\
+\texttt{RandomForest} & $0.770\,(0.423)^{***}$ & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & --- & $2.177\,(0.099)^{***}$ \\
+\texttt{SR-Operon} & $0.220\,(0.416)^{***}$ & $0.000\,(0.000)^{***}$ & 0.040 (0.085) & 7.07 (12.14) & $2.258\,(0.249)^{***}$ \\
+\texttt{Lasso} ($\lambda_{\text{1se}}$) & $0.370\,(0.485)^{***}$ & $0.000\,(0.000)^{***}$ & 0.028 (0.094) & 4.60 (0.78) & $2.590\,(0.124)^{***}$ \\
+\texttt{SR-PySR} & $0.020\,(0.141)^{***}$ & $0.000\,(0.000)^{***}$ & 0.000 (0.000) & 5.21 (3.19) & $2.677\,(0.271)^{***}$ \\
+\texttt{ReLU-LBBNN} & $0.000\,(0.000)^{***}$ & $0.000\,(0.000)^{***}$ & 1.000 (0.000) & --- & $2.975\,(0.355)^{***}$ \\
 \bottomrule
-\end{tabular}%
-}
+\end{tabular}
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize $^{\dagger}$\texttt{Strict / Func Exact} reports closed-form polynomial-and-sine recovery alongside functional equivalence ($R^2_{\text{clean}} > 0.995$); \texttt{Terms} counts non-intercept terms $|\mathcal{A}|$ (\texttt{ReLU-LBBNN} retains $157.35\,(12.69)$ edges); superscripts on \texttt{Exact Var}, \texttt{Strict Exact}, and \texttt{Test RMSE} (Table~\ref{tab:glmm_app_friedman}) show Wald significance ($^{***}\,p<.001$, $^{**}\,p<.01$, $^{*}\,p<.05$, $^{\text{ns}}\,p\ge .05$). \texttt{Symbolic-LBBNN} achieves median RMSE $1.0187$ ($0.0\% \to 63.0\%$ strict exact via snapping); among \texttt{FBMS-BGNLM}'s $65$ non-strict functionally-exact seeds, $60/65$ substitute a 1-term trigonometric surrogate (e.g., $\sin(\pi X_3)$ in $46$ seeds), while its $25$ strict-exact seeds expand $(X_3 - 0.5)^2$ into $X_3 + X_3^2$.}
+\parbox{\textwidth}{\scriptsize Note: \texttt{Support Rec} denotes exact $\{X_1, \dots, X_5\}$ recovery with zero distractors; \texttt{Exact Eq} additionally requires $\sin(\pi X_1 X_2)$, an explicit quadratic term in $X_3$, and noiseless $R^2_{\text{clean}} > 0.995$. \texttt{ReLU-LBBNN} retains $157.35\,(12.69)$ active edges; \texttt{Symbolic-LBBNN} achieves median RMSE $1.0187$.}
 \end{table}
 
 \subsubsection{Results}
@@ -534,28 +534,30 @@ As shown in Figure~\ref{fig:sindy_3d} and Table~\ref{tab:sindy_3d}, a single joi
 
 To isolate each inference component under one universal configuration---evaluated strictly on the same winning restart per seed with Farey snapping confined to Stage~D---we tracked four progressive sub-stages across matched seeds $1\text{--}10$ (Figure~\ref{fig:priors_dynamics}(c) and Appendix~\ref{app:ablation_10seeds}, Table~\ref{tab:ablation_c0}): (A)~\emph{Raw Stage-I MPM}, (B)~\emph{Stage-II Fixed-Mask MAP}, (C)~\emph{Unified Top-Down Laplace Pruning (Pre-Snap)}, and (D)~\emph{Conditional MAP Farey Snapping (Post-Snap)}. Stage~I delivers near-complete signal recall ($\mathrm{Var\ TPR} \in [0.98, 1.00]$) alongside moderate skip and neuron bloat, while fixed-mask MAP debiasing (Stage~B) reduces exponent error and RMSE without correcting the graph topology. Unified top-down Laplace pruning (Stage~C) removes $59\%$--$74\%$ of active edges across tasks and lifts 3D SINDy exact system discovery from $10\%$ to $100\%$, after which bottom-up conditional MAP Farey snapping (Stage~D) resolves the remaining continuous-exponent bias---lifting matched exact discovery from $20\%$ to $100\%$ on Synthetic Kepler and from $0\%$ to $60\%$ strict ($80\%$ functional) exact recovery on 3-layer Friedman \#1 without degrading RMSE. On observational NASA Exoplanets, the $30\%$ ($3/10$) strict exact rate on seeds $1\text{--}10$ reflects small-sample variance on collinear catalog splits relative to the $66\%$ ($66/100$) full-benchmark rate in Table~\ref{tab:kepler_real}.
 
-Complementing structural accuracy, Table~\ref{tab:uq_calibration} and Figure~\ref{fig:baseline_synthesis}(d) summarize the $100$-seed held-out uncertainty calibration audit under Stage~II-b full-covariance Cholesky VI with exact CAVI noise updates ($3.0\text{--}4.3\,\text{s}$ fitting time per model). Empirical $95\%$ prediction intervals track nominal $95\%$ coverage closely across all three simulated benchmarks ($94.6\%$--$94.8\%$, with $\hat{\sigma}_{\text{post}}$ matching oracle noise levels) and provide conservative $97.2\%$ coverage under heavy-tailed observational errors on NASA Exoplanets. Conditional on exact structural recovery, $95\%$ credible intervals for readout coefficients $\bm{\beta}$ attain $89.8\%$--$96.6\%$ coverage across tasks, while propagating joint inner-and-readout covariance consistently lifts epistemic mean $95\%$ CI coverage over fixed-feature Student-$t$ conditioning---most prominently on 3-layer Friedman \#1 ($76.3\% \to 83.4\%$ overall, reaching $92.7\%$ across exact-recovered runs).
+Complementing structural accuracy, Table~\ref{tab:uq_calibration} and Figure~\ref{fig:baseline_synthesis}(d) summarize the $100$-seed held-out uncertainty calibration audit under Stage~II-b full-covariance Cholesky VI with exact CAVI noise updates ($3.0\text{--}4.3\,\text{s}$ fitting time per model). Empirical $95\%$ prediction intervals track nominal $95\%$ coverage closely across all three simulated benchmarks ($94.6\%$--$94.8\%$, with $\hat{\sigma}_{\text{post}}$ matching oracle noise levels) and provide conservative $97.2\%$ coverage under heavy-tailed observational errors on NASA Exoplanets. Conditional on exact structural recovery, $95\%$ credible intervals for readout coefficients $\bm{\beta}$ attain $89.8\%$--$96.6\%$ coverage across the three simulated benchmarks (while on observational NASA Exoplanets, $\hat{c}_G = 1.0006 \pm 0.0015$, mapping to $\hat{G} = 6.686 \pm 0.030 \times 10^{-11}\,\text{m}^3\,\text{kg}^{-1}\,\text{s}^{-2}$, agrees with $c_G = 1.0000$ to $0.06\%$ with $25.8\%$ nominal coverage due to errors-in-variables attenuation on $M_*$ and heteroskedastic wide-orbit leverage), and propagating joint inner-and-readout covariance consistently lifts epistemic mean $95\%$ CI coverage over fixed-feature Student-$t$ conditioning---most prominently on 3-layer Friedman \#1 ($76.3\% \to 83.4\%$ overall, reaching $92.7\%$ across exact-recovered runs).
 
 This Stage~II-b default is backed by a $2{,}000$-run hierarchical GLMM across all $400$ cached Stage~II-a models comparing all five modular posterior backends under the identical prior (Appendix~\ref{app:stage2b_uq}, Tables~\ref{tab:stage2b_backends_desc}--\ref{tab:stage2b_glmm_joint}). Full-Subnetwork Laplace suffers indefinite Hessians along collinear symbolic ridges, Readout Student-$t$ under-covers nonlinear epistemic means, Mean-Field VI under-covers correlated Friedman \#1 readout coefficients, and Joint MNF (RealNVP) adds $41\%$ runtime without statistical gain---establishing Full-Cov Cholesky VI as the default.
 
-\begin{table}[t!]
+\begin{table}[ht!]
 \centering
-\caption{Full $100$-seed held-out uncertainty calibration and sharpness audit under Stage~II-b full-covariance Cholesky VI and CAVI noise updates (Equations~\eqref{eq:fullcov_vi_family}--\eqref{eq:cavi_noise}; mean $k_{\text{free}} \in \{1.04, 13.41, 3.20, 7.12\}$, fit time $3.00\text{--}4.27\,\text{s}$ per seed; $\beta$ CI evaluated over $n$ exact/near-exact matches).}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Held-out uncertainty calibration and sharpness across $M = 100$ seeds under Stage~II-b full-covariance Cholesky VI with CAVI noise updates (fit time $3.00\text{--}4.27\,\text{s}$ per seed).}
 \label{tab:uq_calibration}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{lcccccccc}
+\begin{tabular}{@{}lcccccccc@{}}
 \toprule
-Benchmark & True $\sigma_\epsilon$ & $\hat{\sigma}_{\text{post}}$ & 95\% PI Cov [95\% CI] & 95\% PI Width & Test NLL & Mean 95\% CI Cov & Mean 95\% CI Width & $\beta$ 95\% CI Cov ($n$) \\
+ & & & \multicolumn{2}{c}{95\% PI} & & \multicolumn{2}{c}{Mean 95\% CI} & $\bm{\beta}$ 95\% CI \\
+\cmidrule(lr){4-5} \cmidrule(lr){7-8} \cmidrule(l){9-9}
+Benchmark & $k_{\text{free}}$ & $\sigma_\epsilon / \hat{\sigma}_{\text{post}}$ & Cov & Width & Test NLL & Cov & Width & Cov ($n$) \\
 \midrule
-Synthetic Kepler & 0.005 & 0.0050 & 0.947 [0.944, 0.951] & 0.0195 & -3.8766 & 0.917 & 0.00094 & 0.899 (99) \\
-3D SINDy ($q=3$) & 0.050 & 0.0500 & 0.948 [0.947, 0.950] & 0.1962 & -1.5736 & 0.952 & 0.01524 & 0.966 (99) \\
-NASA Exoplanets & --- & 0.0165 & 0.972 [0.969, 0.974] & 0.0649 & -2.4383 & --- & --- & --- \\
-Friedman \#1 (3L)$^{\dagger}$ & 1.000 & 1.0182 & 0.946 [0.943, 0.949] & 4.0065 & 1.4517 & 0.834 & 0.42487 & 0.898 (64) \\
+Synthetic Kepler & 1.04 & 0.005 / 0.0050 & 0.947 & 0.0195 & $-3.877$ & 0.917 & 0.0009 & 0.899 (99) \\
+NASA Exoplanets & 3.20 & --- / 0.0165 & 0.972 & 0.0649 & $-2.438$ & --- & --- & 0.258 (66)$^{\ddagger}$ \\
+Friedman~\#1 (3L)$^{\dagger}$ & 7.12 & 1.000 / 1.0182 & 0.946 & 4.0065 & $1.452$ & 0.834 & 0.4249 & 0.898 (64) \\
+3D SINDy ($q=3$) & 13.41 & 0.050 / 0.0500 & 0.948 & 0.1962 & $-1.574$ & 0.952 & 0.0152 & 0.966 (99) \\
 \bottomrule
-\end{tabular}%
-}
+\end{tabular}
 \vspace{2pt}
-\parbox{\textwidth}{\scriptsize $^{\dagger}$On Friedman \#1 (3L), full-covariance Cholesky VI elevates overall epistemic mean $95\%$ CI coverage from $0.763$ (last-layer fixed-feature Student-$t$) to $0.834$, achieving $0.843$ across the $n = 98$ support-recovered runs and $0.927$ across the $n = 63$ strict exact-recovered runs.}
+\parbox{\textwidth}{\scriptsize Note: $k_{\text{free}}$ is the mean number of free continuous parameters; all 95\% PI coverage estimates have 95\% CI half-widths $\le 0.004$. Readout $\bm{\beta}$ 95\% CI coverage is evaluated across the $n$ exact or near-exact recovered seeds. $^{\dagger}$On Friedman~\#1 (3L), full-covariance Cholesky VI lifts overall epistemic mean 95\% CI coverage from $0.763$ (fixed-feature Student-$t$) to $0.834$, reaching $0.843$ across $n = 98$ support-recovered runs and $0.927$ across $n = 63$ exact-recovered runs. $^{\ddagger}$On observational NASA Exoplanets, $\hat{c}_G = 1.0006 \pm 0.0015$ agrees with $c_G = 1.0000$ to $0.06\%$ ($\hat{G} = 6.686 \pm 0.030 \times 10^{-11}\,\text{m}^3\,\text{kg}^{-1}\,\text{s}^{-2}$), while nominal $95\%$ CI coverage is $0.258$ ($17/66$; $0.242$ for $c_G = 0.99999$) because errors-in-variables attenuation on $M_*$ ($\hat{w}_{M_*} \approx 0.3291 < 1/3$) and heteroskedastic wide-orbit leverage shift $\hat{c}_G$ slightly relative to tight homoskedastic half-widths ($\approx 0.0005$).}
 \end{table}
 
 \subsection{Cross-benchmark hierarchical GLMM synthesis}

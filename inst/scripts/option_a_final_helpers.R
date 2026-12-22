@@ -349,7 +349,7 @@ compute_hidden_reachability <- function(model, p_eff) {
 
 compute_beta_ci95_cov <- function(model, benchmark, dat, post_eval) {
   rp <- model$readout_posterior
-  if (is.null(rp) || is.null(rp$equations) || benchmark == "kepler_real") {
+  if (is.null(rp) || is.null(rp$equations)) {
     return(NA_real_)
   }
   p_eff <- ncol(dat$x_train)
@@ -367,7 +367,7 @@ compute_beta_ci95_cov <- function(model, benchmark, dat, post_eval) {
     as.numeric(lo <= target_val && target_val <= hi)
   }
 
-  if (benchmark == "kepler") {
+  if (benchmark %in% c("kepler", "kepler_real")) {
     if (!identical(as.integer(post_eval$exact_recovery), 1L)) return(NA_real_)
     eq1 <- rp$equations[[1L]]
     l2 <- model$layers$children[[2L]]
@@ -611,7 +611,7 @@ compute_conditional_posterior_uq <- function(model, benchmark, dat, x_te_t, post
 
   vi_beta_cov <- NA_real_
   rp <- model$readout_posterior
-  if (!is.null(rp) && !is.null(rp$equations) && benchmark != "kepler_real" && k_free > 0L) {
+  if (!is.null(rp) && !is.null(rp$equations) && k_free > 0L) {
     p_eff <- ncol(dat$x_train)
     n_hid <- length(model$layers$children)
     out_layer_idx <- n_hid + 1L
@@ -630,7 +630,7 @@ compute_conditional_posterior_uq <- function(model, benchmark, dat, x_te_t, post
       as.numeric(qs[1L] <= target_val && target_val <= qs[2L])
     }
 
-    if (benchmark == "kepler" && identical(as.integer(post_eval$exact_recovery), 1L)) {
+    if (benchmark %in% c("kepler", "kepler_real") && identical(as.integer(post_eval$exact_recovery), 1L)) {
       eq1 <- rp$equations[[1L]]
       l2 <- model$layers$children[[2L]]
       exp_rows <- which(l2$act_vec == "exp")
