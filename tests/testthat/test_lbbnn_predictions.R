@@ -79,6 +79,31 @@ test_that("LBBNN ConvNet prediction accumulation is stable", {
   test_loader <- torch::dataloader(test_ds, batch_size = batch_size)
   
   # --- YOUR MODEL (no training) ---
+  LBBNN_ConvNet <- torch::nn_module(
+    "LBBNN_ConvNet",
+    initialize = function(conv1, conv2, fc1, fc2, device = "cpu") {
+      self$problem_type <- "multiclass classification"
+      self$input_skip <- FALSE
+      self$conv1 <- conv1
+      self$conv2 <- conv2
+      self$fc1 <- fc1
+      self$fc2 <- fc2
+      self$pool <- torch::nn_max_pool2d(2)
+      self$act <- torch::nn_leaky_relu()
+      self$out <- torch::nn_log_softmax(dim = 2)
+      self$pout <- torch::nn_softmax(dim = 2)
+      self$loss_fn <- torch::nn_nll_loss(reduction = "sum")
+    },
+    forward = function(x, MPM = FALSE, predict = FALSE) {
+      x <- self$act(self$conv1(x, MPM))
+      x <- self$pool(x)
+      x <- self$act(self$conv2(x, MPM))
+      x <- self$pool(x)
+      x <- torch::torch_flatten(x, start_dim = 2)
+      x <- self$act(self$fc1(x, MPM))
+      if (!predict) self$out(self$fc2(x, MPM)) else self$pout(self$fc2(x, MPM))
+    }
+  )
   
   conv_layer_1 <- lbbnn_conv2d(1, 32, 5, 0.5, 1, c(-10, 10), 2, FALSE, c(200,200), device)
   conv_layer_2 <- lbbnn_conv2d(32, 64, 5, 0.5, 1, c(-10, 15), 2, FALSE, c(200,200), device)

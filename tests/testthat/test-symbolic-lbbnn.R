@@ -774,3 +774,99 @@ test_that("post_train_conditional_posterior supports fullcov_vi, meanfield_vi, f
   }
 })
 
+test_that("binary classification supports pure-LRT, unified_laplace_prune, Farey snapping, and fullcov_vi", {
+  skip_if_not(torch_available())
+  torch::torch_set_num_threads(1L)
+  set.seed(2026)
+  torch::torch_manual_seed(2026)
+
+  n_all <- 400L
+  n_tr <- 300L
+  X <- matrix(runif(n_all * 4L, min = 0.2, max = 2.0), nrow = n_all, ncol = 4L)
+  colnames(X) <- paste0("x", 1:4)
+  eta <- 3.0 * sin(pi * X[, 1]) - 2.0 * (X[, 2] - 1.1)^2
+  y <- stats::rbinom(n_all, size = 1L, prob = stats::plogis(eta))
+
+  dl_tr <- torch::dataloader(
+    torch::tensor_dataset(
+      torch::torch_tensor(X[1:n_tr, , drop = FALSE], dtype = torch::torch_float32()),
+      torch::torch_tensor(as.numeric(y[1:n_tr]), dtype = torch::torch_float32())
+    ),
+    batch_size = 100L, shuffle = TRUE
+  )
+
+  layer_acts <- list(list(sin = 2L, square = 2L, id = 2L))
+  sizes <- c(4L, 6L, 1L)
+  priors <- compute_symbolic_priors(sizes, layer_acts, base_prior = 0.35, depth_decay = 0.4, complexity_weight = 0.3, input_skip = TRUE)
+
+  inits <- matrix(rep(c(-0.5, 1.5), 2L), nrow = 2L, ncol = 2L)
+  fit <- fit_symbolic_lbbnn_multistart(
+    model_factory = function() {
+      lbbnn_symbolic_net(
+        problem_type = "binary classification",
+        sizes = sizes,
+        prior = priors,
+        std = rep(5.0, 2L),
+        inclusion_inits = inits,
+        activations = layer_acts,
+        input_skip = TRUE,
+        flow = FALSE,
+        device = "cpu",
+        use_concrete = FALSE,
+        rho_init = -3.5
+      )
+    },
+    train_dl = dl_tr,
+    n_restarts = 2L,
+    seed = 2026L,
+    epochs = 220L,
+    debias_epochs = 80L,
+    lr = 0.02,
+    lambda_lr_mult = 2.5,
+    lr_schedule = "cosine",
+    burnin_frac = 0.0,
+    kl_warmup_frac = 0.30,
+    prior_sd_post = 5.0,
+    post_mode = "unified_laplace_prune",
+    post_uq_method = "fullcov_vi",
+    snap_rationals = TRUE,
+    select_by = "stage2_laplace",
+    verbose = FALSE
+  )
+
+  m <- fit$model
+  expect_false(is.null(m$raw_state))
+  for (li in seq_along(m$layers$children)) {
+    m_now <- as.matrix(m$layers$children[[li]]$alpha_active_path$detach()$cpu()) > 0.5
+    m_raw <- m$raw_state$layers[[li]]$alpha_active_path > 0.5
+    expect_true(all(m_now <= m_raw))
+  }
+  out_now <- as.matrix(m$out_layer$alpha_active_path$detach()$cpu()) > 0.5
+  out_raw <- m$raw_state$out_layer$alpha_active_path > 0.5
+  expect_true(all(out_now <= out_raw))
+
+  sym <- extract_symbolic_mpm(m, var_names = colnames(X))
+  expect_true(is.character(sym$formula_str[1L]) && nzchar(sym$formula_str[1L]))
+
+  cp <- m$conditional_posterior
+  expect_identical(cp$method, "fullcov_vi")
+  expect_true(all(is.na(cp$invgamma_a)))
+  draws <- cp$sample_fn(100L)
+  expect_equal(nrow(draws$theta), 100L)
+  if (cp$k_free > 0L) {
+    expect_true(all(is.finite(draws$theta)))
+  }
+
+  x_te_t <- torch::torch_tensor(X[(n_tr + 1L):n_all, , drop = FALSE], dtype = torch::torch_float32())
+  y_te <- y[(n_tr + 1L):n_all]
+  pmap <- build_mpm_param_map(m)
+  torch::with_no_grad({
+    th_t <- if (cp$k_free > 0L) torch::torch_tensor(draws$theta, dtype = torch::torch_float32()) else NULL
+    preds_s <- forward_symbolic_mpm_functional(m, x_te_t, th_t, pmap)
+    p_bar <- as.numeric(torch::torch_mean(preds_s, dim = 1L)$squeeze()$cpu())
+  })
+  expect_true(all(is.finite(p_bar)) && all(p_bar > 0.0 & p_bar < 1.0))
+  auroc <- as.numeric(pROC::auc(pROC::roc(y_te, p_bar, quiet = TRUE)))
+  expect_gt(auroc, 0.85)
+})
+

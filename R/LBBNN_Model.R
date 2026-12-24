@@ -39,7 +39,7 @@
 #' @param activations Optional list of per-hidden-layer symbolic activation
 #' specifications (character vectors or named lists of operator counts). When
 #' \code{NULL} (default), standard \code{lbbnn_linear} layers and \code{custom_act}
-#' (or LeakyReLU) are used with 100\% backward compatibility.
+#' (or LeakyReLU) are used with 100 percent backward compatibility.
 #' @param sigma_logic Numeric scalar, standard deviation of the bimodal literal
 #' prior for \code{logic_and}/\code{logic_or} neurons when \code{activations} is used.
 #' @param tau_logic Numeric scalar, temperature for smooth logic gates.

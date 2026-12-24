@@ -22,7 +22,9 @@ lbbnn_symbolic_linear(
   hidden_dims = c(200, 200),
   device = "cpu",
   bias_inclusion_prob = FALSE,
-  eps = 1e-06
+  eps = 1e-06,
+  prev_clog_cols = integer(0),
+  rho_init = -2
 )
 }
 \arguments{
@@ -74,6 +76,10 @@ relaxed gates during training. Default \code{TRUE}.}
 \item{bias_inclusion_prob}{Logical, whether bias has inclusion probabilities.}
 
 \item{eps}{Numeric stability constant, default \code{1e-6}.}
+
+\item{prev_clog_cols}{Integer vector of active incoming \code{clog} column indices.}
+
+\item{rho_init}{Numeric scalar initial mean for \code{weight_rho} and \code{bias_rho} (default \code{-2.0}).}
 }
 \value{
 A \code{torch::nn_module} object of class \code{lbbnn_symbolic_linear}.

@@ -34,7 +34,7 @@ library(torch)
 ## Data loaders
 
 ```{r}
-loaders <- get_dataloaders(Raisin_Dataset, train_proportion = 0.8,
+loaders <- get_dataloaders(raisin_dataset, train_proportion = 0.8,
                            train_batch_size = 720, test_batch_size = 180)
 train_loader <- loaders$train_loader
 test_loader  <- loaders$test_loader

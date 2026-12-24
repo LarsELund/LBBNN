@@ -12,11 +12,11 @@ train_symbolic_lbbnn(
   val_dl = NULL,
   device = "cpu",
   kl_warmup_frac = 0.3,
-  tau_start = 0.5,
-  tau_end = 0.05,
+  tau_start = 0.4,
+  tau_end = 0.04,
   lambda_domain = 1,
   max_grad_norm = 1,
-  debias_epochs = 200,
+  debias_epochs = 150L,
   debias_lr = 0.005,
   debias_optimizer = c("adam", "lbfgs"),
   snap_rationals = TRUE,
@@ -24,12 +24,19 @@ train_symbolic_lbbnn(
   delta_bic_cutoff = 2,
   prune_bic = TRUE,
   prune_readout = FALSE,
-  prior_sd_post = 10,
+  prior_sd_post = 5,
   var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
   oracle_sigma = NULL,
   rho_sigma = 0.1,
-  post_mode = c("laplace_nig_subspace", "variational_only", "variational_readout_prune"),
-  verbose = FALSE
+  post_mode = c("unified_laplace_prune", "laplace_nig_subspace", "variational_only",
+    "variational_readout_prune", "fixed_mask_map", "none"),
+  verbose = FALSE,
+  burnin_frac = 0,
+  lr_schedule = c("cosine", "constant"),
+  elbo_mc_draws = 20L,
+  lambda_lr_mult = 2.5,
+  post_uq_method = c("fullcov_vi", "meanfield_vi", "full_laplace", "mnf",
+    "readout_laplace", "none")
 )
 }
 \arguments{
@@ -49,21 +56,21 @@ in Stage 2 (defaults to \code{train_dl} if \code{NULL}).}
 \item{kl_warmup_frac}{Numeric fraction of Stage 1 epochs for linear KL
 warm-up (default \code{0.3}).}
 
-\item{tau_start}{Starting Concrete relaxation temperature (default \code{0.5}).}
+\item{tau_start}{Starting Concrete relaxation temperature (default \code{0.40}).}
 
-\item{tau_end}{Ending Concrete relaxation temperature (default \code{0.05}).}
+\item{tau_end}{Ending Concrete relaxation temperature (default \code{0.04}).}
 
 \item{lambda_domain}{Penalty weight for \code{exp} clamping excess (default \code{1.0}).}
 
 \item{max_grad_norm}{Maximum gradient norm for clipping (default \code{1.0}).}
 
-\item{debias_epochs}{Integer, number of Stage 2 MAP post-training epochs (default \code{200}).}
+\item{debias_epochs}{Integer, number of Stage 2 MAP post-training epochs (default \code{150}).}
 
 \item{debias_lr}{Numeric learning rate for Stage 2 Adam optimizer (default \code{0.005}).}
 
 \item{debias_optimizer}{Character, \code{"adam"} (default) or \code{"lbfgs"}.}
 
-\item{snap_rationals}{Logical, whether to perform Laplace Bayes factor rational
+\item{snap_rationals}{Logical, whether to perform conditional Laplace BIC rational
 snapping on exponents, phases, and biases (default \code{TRUE}).}
 
 \item{snap_tol}{Numeric tolerance \eqn{|w - q| < \text{snap\_tol}} for
@@ -79,7 +86,7 @@ within \eqn{\mathcal{M}_{\text{MPM}}} using BIC during Stage 2 (default \code{TR
 marginal-likelihood pruning on the readout layer (default \code{FALSE}).}
 
 \item{prior_sd_post}{Numeric prior standard deviation \eqn{\sigma_{\text{post}}}
-for weakly informative Bayesian Laplace readout post-training (default \code{10.0}).}
+for Bayesian Laplace readout post-training (default \code{5.0}).}
 
 \item{var_mode}{Character Stage-1 noise variance mode for regression:
 \code{"jeffreys_profile"} (default; exact analytic Jeffreys-marginalized
@@ -93,12 +100,32 @@ profile Gaussian NLL), \code{"fixed"}, \code{"oracle"}, or \code{"jeffreys_ema"}
 
 \item{post_mode}{Character Stage-2 post-training mode conditional on the
 Stage-1 MPM subspace \eqn{\mathcal{M}_{\text{MPM}}}:
+\code{"unified_laplace_prune"} (default; single-prior, heuristic-free
+top-down greedy Laplace pruning + bottom-up conditional MAP Farey snapping),
 \code{"laplace_nig_subspace"} (symbolic duplicate-path consolidation +
 exact conjugate NIG / Laplace marginal-likelihood selection strictly on
-\eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"}, or
-\code{"variational_readout_prune"}.}
+\eqn{\bm{\Phi}_{\text{MPM}}(\bm{X})}), \code{"variational_only"},
+\code{"variational_readout_prune"}, \code{"fixed_mask_map"} (fixed-mask
+continuous MAP + conjugate Laplace readout without structural pruning), or
+\code{"none"} (raw deterministic Stage-1 MPM with zero post-training).}
 
 \item{verbose}{Logical, whether to print progress messages (default \code{FALSE}).}
+
+\item{burnin_frac}{Numeric fraction of warmup epochs held at \eqn{\beta_{\text{KL}} = 0} (default \code{0.0}).}
+
+\item{lr_schedule}{Character Stage-1 learning-rate schedule:
+\code{"cosine"} (default; 70\\% constant then cosine decay to \code{0.1 * lr}
+on weight/scale parameters and \code{0.5 * lambda_lr} on logits) or \code{"constant"}.}
+
+\item{elbo_mc_draws}{Integer number of Monte Carlo forward passes used to
+evaluate end-of-Stage-1 ELBO (default \code{20L}).}
+
+\item{lambda_lr_mult}{Numeric multiplier applied to the inclusion logit learning
+rate (\code{lambda_l}, \code{bias_lambda_l}) relative to \code{lr} (default \code{2.5}).}
+
+\item{post_uq_method}{Character conditional posterior backend for Step P
+(\code{"fullcov_vi"}, \code{"meanfield_vi"}, \code{"full_laplace"},
+\code{"mnf"}, \code{"readout_laplace"}, or \code{"none"}).}
 }
 \value{
 Invisibly returns a list with Stage 1 & Stage 2 loss histories,

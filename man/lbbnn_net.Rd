@@ -24,7 +24,8 @@ lbbnn_net(
   sigma_logic = 0.28,
   tau_logic = 5,
   logic_mode = "product_tnorm",
-  use_concrete = TRUE
+  use_concrete = FALSE,
+  rho_init = -3.5
 )
 }
 \arguments{
@@ -75,7 +76,7 @@ be as associated with inclusion probabilities.}
 \item{activations}{Optional list of per-hidden-layer symbolic activation
 specifications (character vectors or named lists of operator counts). When
 \code{NULL} (default), standard \code{lbbnn_linear} layers and \code{custom_act}
-(or LeakyReLU) are used with 100\\% backward compatibility.}
+(or LeakyReLU) are used with 100 percent backward compatibility.}
 
 \item{sigma_logic}{Numeric scalar, standard deviation of the bimodal literal
 prior for \code{logic_and}/\code{logic_or} neurons when \code{activations} is used.}
@@ -85,6 +86,9 @@ prior for \code{logic_and}/\code{logic_or} neurons when \code{activations} is us
 \item{logic_mode}{Character, \code{"product_tnorm"} or \code{"lukasiewicz"}.}
 
 \item{use_concrete}{Logical, whether symbolic layers use Concrete gate relaxation.}
+
+\item{rho_init}{Numeric scalar initial mean for \code{weight_rho} and \code{bias_rho}
+in symbolic networks (default \code{-2.0}).}
 }
 \value{
 A \code{torch::nn_module} object representing the LBBNN.

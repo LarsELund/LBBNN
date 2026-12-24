@@ -10,7 +10,6 @@ Description: Latent binary Bayesian neural networks (LBBNNs) are implemented usi
     using the local reparametrization trick as in Skaaret-Lund et al. (2024) 
     <https://openreview.net/pdf?id=d6kqUKzG3V>. Input-skip connections are also supported, 
     as described in Høyheim et al. (2025) <doi:10.48550/arXiv.2503.10496>.
-License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.2
@@ -30,5 +29,6 @@ Imports:
     torch,
     igraph,
     coro,
-    svglite
+    svglite,
+    MASS
  

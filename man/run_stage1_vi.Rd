@@ -11,14 +11,19 @@ run_stage1_vi(
   train_dl,
   device = "cpu",
   kl_warmup_frac = 0.3,
-  tau_start = 0.5,
-  tau_end = 0.05,
+  tau_start = 0.4,
+  tau_end = 0.04,
   lambda_domain = 1,
   max_grad_norm = 1,
   var_mode = c("jeffreys_profile", "fixed", "oracle", "jeffreys_ema"),
   oracle_sigma = NULL,
   rho_sigma = 0.1,
-  verbose = FALSE
+  verbose = FALSE,
+  burnin_frac = 0.35,
+  train_full = NULL,
+  lr_schedule = c("constant", "cosine"),
+  elbo_mc_draws = 20L,
+  lambda_lr_mult = 1
 )
 }
 \description{

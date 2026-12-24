@@ -2,11 +2,18 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{compute_mpm_bic}
 \alias{compute_mpm_bic}
-\title{Compute Deterministic MPM MSE and BIC (Univariate or Multivariate)}
+\title{Compute Deterministic MPM MSE and Bayesian Laplace Posterior Score}
 \usage{
-compute_mpm_bic(LBBNN, x_ten, y_ten, k_eff, out_row = NULL)
+compute_mpm_bic(
+  LBBNN,
+  x_ten,
+  y_ten,
+  k_eff,
+  out_row = NULL,
+  include_prior = TRUE
+)
 }
 \description{
-Compute Deterministic MPM MSE and BIC (Univariate or Multivariate)
+Compute Deterministic MPM MSE and Bayesian Laplace Posterior Score
 }
 \keyword{internal}

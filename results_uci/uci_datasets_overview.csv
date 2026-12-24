@@ -1,0 +1,9 @@
+"dataset","display_name","task_type","n","p","n_folds","n_binary_cols","pos_rate","y_mean","y_sd"
+"abalone","Abalone","regression",4177,9,10,2,NA,9.93368446253291,3.22416903206811
+"concrete","Concrete","regression",1030,8,10,0,NA,35.8178358261136,16.7056791748679
+"airfoil","Airfoil","regression",1503,5,10,0,NA,124.835942781104,6.89865662162873
+"energy","Energy (Heating)","regression",768,8,10,0,NA,22.3071953125,10.090203970187
+"breast_cancer","Breast Cancer","binary classification",569,30,10,0,0.627416520210896,0.627416520210896,NA
+"raisin","Raisin","binary classification",900,7,10,0,0.5,0.5,NA
+"gallstone","Gallstone","binary classification",319,40,10,17,0.495297805642632,0.495297805642632,NA
+"pima_diabetes","Pima Diabetes","binary classification",768,8,10,0,0.348958333333333,0.348958333333333,NA

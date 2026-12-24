@@ -111,11 +111,14 @@ test_that("cube and cb symbolic operators match Section 2.2 specification", {
   expect_equal(op_cube$sym_str("x"), "(x)^3")
 })
 
-test_that("No external bypasses or fake baseline surrogates exist in R/ or inst/benchmarks/", {
+test_that("No external bypasses or fake baseline surrogates exist in R/, inst/benchmarks/, or tests_current/", {
   pkg_root <- if (dir.exists("R")) "." else normalizePath(file.path("..", ".."), mustWork = FALSE)
   r_files <- list.files(file.path(pkg_root, "R"), pattern = "\\.R$", full.names = TRUE)
-  bench_files <- list.files(file.path(pkg_root, "inst", "benchmarks"), pattern = "\\.R$", full.names = TRUE)
-  all_files <- c(r_files, bench_files)
+  bench_dir <- file.path(pkg_root, "inst", "benchmarks")
+  bench_files <- if (dir.exists(bench_dir)) list.files(bench_dir, pattern = "\\.R$", full.names = TRUE) else character(0)
+  tc_dir <- file.path(pkg_root, "tests_current")
+  tc_files <- if (dir.exists(tc_dir)) list.files(tc_dir, pattern = "\\.R$", full.names = TRUE) else character(0)
+  all_files <- c(r_files, bench_files, tc_files)
   expect_gt(length(all_files), 5L)
 
   forbidden <- c(

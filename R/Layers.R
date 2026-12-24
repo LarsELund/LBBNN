@@ -93,6 +93,12 @@ density_initialization <- function(lower, upper) {
 #' @param conv_net logical, whether the layer is used in a convolutional net.
 #' @param use_concrete logical, whether to use direct weight reparameterization
 #' with Concrete relaxed gates instead of LRT during training (default \code{FALSE}).
+#' @param blocked_cols integer vector of input column indices whose incoming
+#' weights and inclusion logits are masked to zero (default \code{integer(0)}).
+#' @param rho_init optional numeric scalar initial mean for \code{weight_rho}
+#' and \code{bias_rho} (default \code{NULL}).
+#' @param w_init_scale optional numeric scalar scale for uniform weight mean
+#' initialization (default \code{NULL}).
 #' @examples
 #' \donttest{
 #' if (torch_available()) {

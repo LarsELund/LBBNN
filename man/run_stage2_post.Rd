@@ -10,7 +10,7 @@ run_stage2_post(
   val_dl = NULL,
   device = "cpu",
   max_grad_norm = 1,
-  debias_epochs = 200L,
+  debias_epochs = 150L,
   debias_lr = 0.005,
   debias_optimizer = "adam",
   snap_rationals = TRUE,
@@ -18,10 +18,12 @@ run_stage2_post(
   delta_bic_cutoff = 2,
   prune_bic = TRUE,
   prune_readout = FALSE,
-  prior_sd_post = 10,
+  prior_sd_post = 5,
   var_mode = "jeffreys_profile",
   sigma2_hat = NULL,
-  post_mode = "laplace_nig_subspace",
+  post_mode = "unified_laplace_prune",
+  post_uq_method = c("fullcov_vi", "meanfield_vi", "full_laplace", "mnf",
+    "readout_laplace", "none"),
   verbose = FALSE
 )
 }

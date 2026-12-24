@@ -293,6 +293,9 @@ compute_mpm_bic <- function(LBBNN, x_ten, y_ten, k_eff, out_row = NULL, include_
 #'   rate (\code{lambda_l}, \code{bias_lambda_l}) relative to \code{lr} (default \code{2.5}).
 #' @param elbo_mc_draws Integer number of Monte Carlo forward passes used to
 #'   evaluate end-of-Stage-1 ELBO (default \code{20L}).
+#' @param post_uq_method Character conditional posterior backend for Step P
+#'   (\code{"fullcov_vi"}, \code{"meanfield_vi"}, \code{"full_laplace"},
+#'   \code{"mnf"}, \code{"readout_laplace"}, or \code{"none"}).
 #' @param verbose Logical, whether to print progress messages (default \code{FALSE}).
 #' @return Invisibly returns a list with Stage 1 & Stage 2 loss histories,
 #'   active path densities, ELBO, rational snapping summary, and readout posteriors.
@@ -627,6 +630,18 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
       k_eff_k <- if (identical(post_mode, "unified_laplace_prune")) count_unified_k_eff(m_k) else count_model_k_eff(m_k)
       bic_k <- compute_mpm_bic(m_k, train_full$x, train_full$y, k_eff = k_eff_k)$bic
       log_ml_k <- if (is.finite(bic_k)) -0.5 * bic_k else -Inf
+    } else if (identical(m_k$problem_type, "binary classification")) {
+      k_eff_k <- if (identical(post_mode, "unified_laplace_prune")) count_unified_k_eff(m_k) else count_model_k_eff(m_k)
+      torch::with_no_grad({
+        p_k_t <- m_k(train_full$x, MPM = TRUE)
+        p_k_1d <- if (length(dim(p_k_t)) > 1L) p_k_t$squeeze(dim = 2L) else p_k_t
+        p_k <- pmin(pmax(as.numeric(p_k_1d$detach()$cpu()), 1e-12), 1.0 - 1e-12)
+      })
+      y_k <- as.numeric(train_full$y$cpu())
+      bce_k <- -sum(y_k * log(p_k) + (1.0 - y_k) * log(1.0 - p_k))
+      log_p_k <- compute_active_log_prior(m_k)
+      bic_k <- 2.0 * bce_k + k_eff_k * log(as.numeric(train_full$n)) - 2.0 * log_p_k
+      log_ml_k <- if (is.finite(bic_k)) -0.5 * bic_k else -Inf
     } else {
       bic_k <- -2.0 * elbo_k
       log_ml_k <- elbo_k
@@ -658,7 +673,7 @@ fit_symbolic_lbbnn_multistart <- function(model_factory,
   best_model <- cands[[best_k]]$model
   best_s1 <- cands[[best_k]]$s1
   s2 <- cands[[best_k]]$s2
-  if (identical(best_model$problem_type, "regression") && !identical(post_mode, "none")) {
+  if (best_model$problem_type %in% c("regression", "binary classification") && !identical(post_mode, "none")) {
     post_train_conditional_posterior(
       LBBNN = best_model,
       train_dl = train_full,
@@ -829,6 +844,11 @@ run_stage1_vi <- function(epochs,
         LBBNN$problem_type == "MNIST") {
         target <- target$to(dtype = torch::torch_long())
         nll_loss <- LBBNN$loss_fn(output, target)
+      } else if (identical(LBBNN$problem_type, "binary classification")) {
+        out_1d <- if (length(dim(output)) > 1L) output$squeeze(dim = 2L) else output
+        tgt_1d <- if (length(dim(target)) > 1L && dim(target)[2] == 1L) target$squeeze(dim = 2L) else target
+        p_hat <- torch::torch_clamp(out_1d, min = 1e-6, max = 1.0 - 1e-6)
+        nll_loss <- torch::nnf_binary_cross_entropy(p_hat, tgt_1d, reduction = "sum")
       } else {
         if (q_out == 1L) {
           output <- output$squeeze(dim = 2L)
@@ -886,7 +906,12 @@ run_stage1_vi <- function(epochs,
         idx_t <- torch::torch_tensor(idx, dtype = torch::torch_long(), device = device)
         data <- train_full$x$index_select(1L, idx_t)
         target <- train_full$y$index_select(1L, idx_t)
-        kl_weight_b <- if (var_mode == "jeffreys_profile") (length(idx) / max(1.0, n_tr_full)) else (1.0 / max(1.0, n_batches))
+        kl_weight_b <- if (var_mode == "jeffreys_profile" ||
+          LBBNN$problem_type %in% c("binary classification", "multiclass classification", "MNIST")) {
+          length(idx) / max(1.0, n_tr_full)
+        } else {
+          1.0 / max(1.0, n_batches)
+        }
         batch_losses[b_i] <- step_stage1_batch(data, target, kl_weight_b = kl_weight_b)
       }
     }
@@ -966,6 +991,24 @@ run_stage1_vi <- function(epochs,
         sigma2_hat <- pmax(mse_tr_vec, eps_sigma2)
       }
       nll_eval <- nll_sum / mc_draws
+    } else if (identical(LBBNN$problem_type, "binary classification")) {
+      y_det <- if (length(dim(train_full$y)) > 1L && dim(train_full$y)[2] == 1L) {
+        train_full$y$squeeze(dim = 2L)
+      } else {
+        train_full$y
+      }
+      mc_draws <- max(1L, as.integer(elbo_mc_draws))
+      nll_sum <- 0.0
+      for (s_mc in seq_len(mc_draws)) {
+        pred_tr <- LBBNN(train_full$x, MPM = FALSE)
+        out_1d <- if (length(dim(pred_tr)) > 1L) pred_tr$squeeze(dim = 2L) else pred_tr
+        p_tr <- torch::torch_clamp(out_1d, min = 1e-6, max = 1.0 - 1e-6)
+        nll_s <- as.numeric(torch::nnf_binary_cross_entropy(p_tr, y_det, reduction = "sum")$detach()$cpu())
+        if (!is.finite(nll_s)) nll_s <- n_tr_full * log(2.0)
+        nll_sum <- nll_sum + nll_s
+      }
+      nll_eval <- nll_sum / mc_draws
+      sigma2_hat <- NA_real_
     } else {
       nll_eval <- losses[length(losses)] * max(1.0, n_batches)
     }
@@ -1128,6 +1171,15 @@ run_stage2_post <- function(LBBNN,
     if (LBBNN$problem_type == "multiclass classification" ||
       LBBNN$problem_type == "MNIST") {
       loss_fit <- LBBNN$loss_fn(out, train_full$y$to(dtype = torch::torch_long())) / max(1.0, n_tr_full)
+    } else if (identical(LBBNN$problem_type, "binary classification")) {
+      out_1d <- if (length(dim(out)) > 1L) out$squeeze(dim = 2L) else out
+      y_t <- if (length(dim(train_full$y)) > 1L && dim(train_full$y)[2] == 1L) {
+        train_full$y$squeeze(dim = 2L)
+      } else {
+        train_full$y
+      }
+      p_hat <- torch::torch_clamp(out_1d, min = 1e-6, max = 1.0 - 1e-6)
+      loss_fit <- torch::nnf_binary_cross_entropy(p_hat, y_t, reduction = "mean")
     } else if (q_out == 1L) {
       out <- out$squeeze(dim = 2L)
       y_t <- if (length(dim(train_full$y)) > 1L && dim(train_full$y)[2] == 1L) {
@@ -1202,7 +1254,7 @@ run_stage2_post <- function(LBBNN,
         LBBNN$enforce_constraints()
         debias_losses[ep] <- as.numeric(loss_d$item())
       }
-      if (LBBNN$problem_type == "regression" && isTRUE(LBBNN$is_symbolic)) {
+      if (LBBNN$problem_type %in% c("regression", "binary classification") && isTRUE(LBBNN$is_symbolic)) {
         run_lbfgs_polish(LBBNN, eval_debias_loss, n_steps = 4L, max_iter = 25L)
       }
     }
@@ -1218,7 +1270,7 @@ run_stage2_post <- function(LBBNN,
   # Stage 2 post-training mode dispatch strictly within M_MPM
   snapped_records <- list()
   if (identical(post_mode, "unified_laplace_prune")) {
-    if (identical(LBBNN$problem_type, "regression")) {
+    if (LBBNN$problem_type %in% c("regression", "binary classification")) {
       prune_dead_paths_bidirectional(LBBNN)
       refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
       prune_top_down_laplace(
@@ -1230,11 +1282,15 @@ run_stage2_post <- function(LBBNN,
         top_k_refit = 6L
       )
       run_lbfgs_total_steps(LBBNN, eval_debias_loss, total_steps = 100L)
-      post_train_laplace(
-        LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
-        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
-        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
-      )
+      if (identical(LBBNN$problem_type, "regression")) {
+        post_train_laplace(
+          LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
+          prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+          snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+        )
+      } else {
+        refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      }
     }
     LBBNN$debiased_state <- list(
       layers = lapply(LBBNN$layers$children, function(l) {
@@ -1246,7 +1302,7 @@ run_stage2_post <- function(LBBNN,
       )
     )
     LBBNN$presnap_state <- snapshot_mpm_state(LBBNN)
-    if (isTRUE(snap_rationals) && isTRUE(LBBNN$is_symbolic) && identical(LBBNN$problem_type, "regression")) {
+    if (isTRUE(snap_rationals) && isTRUE(LBBNN$is_symbolic) && LBBNN$problem_type %in% c("regression", "binary classification")) {
       snapped_records <- snap_bottom_up_laplace(
         LBBNN = LBBNN,
         train_full = train_full,
@@ -1257,11 +1313,15 @@ run_stage2_post <- function(LBBNN,
         polish_steps = 40L,
         verbose = verbose
       )
-      post_train_laplace(
-        LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
-        prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
-        snap_output_weights = FALSE, snap_tol = snap_tol, device = device
-      )
+      if (identical(LBBNN$problem_type, "regression")) {
+        post_train_laplace(
+          LBBNN = LBBNN, train_dl = train_full, val_dl = train_full,
+          prior_sd = prior_sd_post, prune_readout = FALSE, delta_bic_cutoff = 0.0,
+          snap_output_weights = FALSE, snap_tol = snap_tol, device = device
+        )
+      } else {
+        refit_readout_ridge_and_score(LBBNN, train_full, prior_sd_post = prior_sd_post)
+      }
     }
     if (!is.null(LBBNN$raw_state)) {
       for (l_i in seq_along(LBBNN$layers$children)) {
@@ -1458,7 +1518,7 @@ run_stage2_post <- function(LBBNN,
     }
   }
 
-  if (identical(LBBNN$problem_type, "regression") && !identical(post_uq_method, "none")) {
+  if (LBBNN$problem_type %in% c("regression", "binary classification") && !identical(post_uq_method, "none")) {
     post_train_conditional_posterior(
       LBBNN = LBBNN,
       train_dl = train_full,
@@ -2153,6 +2213,101 @@ refit_readout_ridge_and_score <- function(LBBNN, train_full, prior_sd_post = 5.0
     rep(TRUE, q_out)
   }
   prior_prec <- 1.0 / (prior_sd_post^2)
+  if (identical(LBBNN$problem_type, "binary classification")) {
+    cols <- which(out_act[1L, ])
+    use_int <- isTRUE(bias_act[1L])
+    y_r <- as.numeric(y_raw[, 1L])
+    X_tr <- if (length(cols) > 0L) F_all[, cols, drop = FALSE] else matrix(nrow = nrow(F_all), ncol = 0L)
+    if (use_int) X_tr <- cbind(1.0, X_tr)
+    d_act <- ncol(X_tr)
+    if (d_act == 0L) {
+      return(list(valid = FALSE, score = -Inf, bic = Inf))
+    }
+
+    beta_cur <- numeric(d_act)
+    torch::with_no_grad({
+      off <- 0L
+      if (use_int) {
+        beta_cur[1L] <- as.numeric(LBBNN$out_layer$bias_mean[1L]$detach()$cpu())
+        off <- 1L
+      }
+      if (length(cols) > 0L) {
+        w_row <- as.numeric(LBBNN$out_layer$weight_mean[1L, ]$detach()$cpu())
+        beta_cur[(off + 1L):d_act] <- w_row[cols]
+      }
+    })
+    beta_cur[!is.finite(beta_cur)] <- 0.0
+    beta_cur <- pmin(pmax(beta_cur, -20.0), 20.0)
+
+    calc_obj <- function(b_vec) {
+      eta_v <- pmin(pmax(as.numeric(X_tr %*% b_vec), -25.0), 25.0)
+      p_v <- 1.0 / (1.0 + exp(-eta_v))
+      bce_v <- -sum(y_r * log(pmax(p_v, 1e-12)) + (1.0 - y_r) * log(pmax(1.0 - p_v, 1e-12)))
+      list(obj = bce_v + 0.5 * prior_prec * sum(b_vec^2), bce = bce_v, p = p_v)
+    }
+
+    cur_ev <- calc_obj(beta_cur)
+    if (!is.finite(cur_ev$obj)) {
+      beta_cur <- numeric(d_act)
+      cur_ev <- calc_obj(beta_cur)
+    }
+    for (it in seq_len(12L)) {
+      w_v <- pmax(cur_ev$p * (1.0 - cur_ev$p), 1e-6)
+      grad_v <- as.numeric(crossprod(X_tr, cur_ev$p - y_r)) + prior_prec * beta_cur
+      H_mat <- crossprod(X_tr, X_tr * w_v) + diag(prior_prec + 1e-7, d_act)
+      step_v <- tryCatch(
+        as.numeric(solve(H_mat, grad_v)),
+        error = function(e) {
+          tryCatch(
+            as.numeric(solve(H_mat + diag(1e-4, d_act), grad_v)),
+            error = function(e2) rep(0.0, d_act)
+          )
+        }
+      )
+      if (any(!is.finite(step_v)) || max(abs(step_v)) < 1e-6) break
+      alpha_ls <- 1.0
+      accepted <- FALSE
+      for (ls_i in seq_len(8L)) {
+        cand_b <- beta_cur - alpha_ls * step_v
+        cand_ev <- calc_obj(cand_b)
+        if (is.finite(cand_ev$obj) && cand_ev$obj <= cur_ev$obj + 1e-9) {
+          beta_cur <- cand_b
+          cur_ev <- cand_ev
+          accepted <- TRUE
+          break
+        }
+        alpha_ls <- 0.5 * alpha_ls
+      }
+      if (!accepted) break
+    }
+    if (!is.finite(cur_ev$bce) || any(!is.finite(beta_cur))) {
+      return(list(valid = FALSE, score = -Inf, bic = Inf))
+    }
+
+    torch::with_no_grad({
+      LBBNN$out_layer$weight_mean[1L, ]$fill_(0.0)
+      if (use_int) {
+        LBBNN$out_layer$bias_mean[1L]$fill_(as.numeric(beta_cur[1L]))
+        off <- 1L
+      } else {
+        LBBNN$out_layer$bias_mean[1L]$fill_(0.0)
+        off <- 0L
+      }
+      for (idx_k in seq_along(cols)) {
+        LBBNN$out_layer$weight_mean[1L, cols[idx_k]]$fill_(as.numeric(beta_cur[idx_k + off]))
+      }
+    })
+
+    k_eff <- count_unified_k_eff(LBBNN)
+    log_prior <- compute_active_log_prior(LBBNN)
+    bic_raw <- 2.0 * cur_ev$bce + k_eff * log(n)
+    score <- -0.5 * bic_raw + log_prior
+    if (!is.finite(score)) {
+      return(list(valid = FALSE, score = -Inf, bic = Inf))
+    }
+    return(list(valid = TRUE, score = score, bic = -2.0 * score, k_eff = k_eff, log_prior = log_prior, bce_sum = cur_ev$bce))
+  }
+
   mse_vec <- numeric(q_out)
 
   torch::with_no_grad({
@@ -2478,7 +2633,12 @@ polish_unlocked_weights <- function(LBBNN, locked_mask, train_x, train_y, prior_
 
   eval_unlocked_loss <- function() {
     out <- LBBNN(train_x, MPM = TRUE)
-    if (q_out == 1L) {
+    if (identical(LBBNN$problem_type, "binary classification")) {
+      out_1d <- if (length(dim(out)) > 1L) out$squeeze(dim = 2L) else out
+      y_t <- if (length(dim(train_y)) > 1L && dim(train_y)[2] == 1L) train_y$squeeze(dim = 2L) else train_y
+      p_hat <- torch::torch_clamp(out_1d, min = 1e-6, max = 1.0 - 1e-6)
+      loss_fit <- torch::nnf_binary_cross_entropy(p_hat, y_t, reduction = "mean")
+    } else if (q_out == 1L) {
       out_s <- out$squeeze(dim = 2L)
       y_t <- if (length(dim(train_y)) > 1L && dim(train_y)[2] == 1L) train_y$squeeze(dim = 2L) else train_y
       loss_fit <- 0.5 * torch::torch_log(torch::torch_mean((out_s - y_t)^2) + 1e-12)
@@ -4320,6 +4480,8 @@ forward_symbolic_mpm_functional <- function(LBBNN, x_ten, theta_vec, param_map) 
 #' @param mc_draws Integer number of antithetic Monte Carlo draws per step (default \code{32L}).
 #' @param lr Initial Adam learning rate in preconditioned coordinates (default \code{0.01}).
 #' @param device Compute device (default \code{"cpu"}).
+#' @param diagonal_only Logical; if \code{TRUE}, restricts the variational
+#'   covariance factor to its diagonal (mean-field Gaussian VI; default \code{FALSE}).
 #' @return Invisibly returns the fitted posterior list stored at
 #'   \code{LBBNN$fullcov_vi_posterior}.
 #' @export
@@ -4344,9 +4506,10 @@ post_train_fullcov_vi <- function(LBBNN,
   prior_var <- prior_sd^2
   sse_floor <- 1e-12 * n_obs
   method_lbl <- if (isTRUE(diagonal_only)) "meanfield_vi" else "fullcov_vi"
+  is_bin <- identical(LBBNN$problem_type, "binary classification")
 
   make_gaussian_sampler <- function(mu_v, L_m, ig_a, ig_b) {
-    force(mu_v); force(L_m); force(ig_a); force(ig_b); force(k_free); force(q_out)
+    force(mu_v); force(L_m); force(ig_a); force(ig_b); force(k_free); force(q_out); force(is_bin)
     function(n_draws = 2000L) {
       n_draws <- as.integer(n_draws)
       th <- if (k_free == 0L) {
@@ -4356,22 +4519,31 @@ post_train_fullcov_vi <- function(LBBNN,
         xi_mat <- matrix(stats::rnorm(n_draws * k_free), nrow = n_draws, ncol = k_free)
         mu_mat + xi_mat %*% t(L_m)
       }
-      sig2 <- matrix(0.0, nrow = n_draws, ncol = q_out)
-      for (r in seq_len(q_out)) {
-        sig2[, r] <- 1.0 / pmax(stats::rgamma(n_draws, shape = ig_a[r], rate = ig_b[r]), 1e-24)
+      if (isTRUE(is_bin)) {
+        sig2 <- matrix(NA_real_, nrow = n_draws, ncol = q_out)
+      } else {
+        sig2 <- matrix(0.0, nrow = n_draws, ncol = q_out)
+        for (r in seq_len(q_out)) {
+          sig2[, r] <- 1.0 / pmax(stats::rgamma(n_draws, shape = ig_a[r], rate = ig_b[r]), 1e-24)
+        }
       }
       list(theta = th, sigma2 = sig2)
     }
   }
 
   if (k_free == 0L) {
-    torch::with_no_grad({
-      preds_0 <- forward_symbolic_mpm_functional(LBBNN, x_t, NULL, pmap)$view(c(1L, n_obs, q_out))
-      sse_0 <- torch::torch_clamp(torch::torch_sum((preds_0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
-      sse_num <- as.numeric(sse_0$cpu())
-    })
-    ig_a <- rep(0.5 * n_obs, q_out)
-    ig_b <- 0.5 * sse_num
+    if (isTRUE(is_bin)) {
+      ig_a <- rep(NA_real_, q_out)
+      ig_b <- rep(NA_real_, q_out)
+    } else {
+      torch::with_no_grad({
+        preds_0 <- forward_symbolic_mpm_functional(LBBNN, x_t, NULL, pmap)$view(c(1L, n_obs, q_out))
+        sse_0 <- torch::torch_clamp(torch::torch_sum((preds_0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
+        sse_num <- as.numeric(sse_0$cpu())
+      })
+      ig_a <- rep(0.5 * n_obs, q_out)
+      ig_b <- 0.5 * sse_num
+    }
     post <- list(
       method = method_lbl,
       mu = numeric(0),
@@ -4391,13 +4563,18 @@ post_train_fullcov_vi <- function(LBBNN,
     return(invisible(post))
   }
 
-  # Invertible diagonal Gauss-Newton preconditioning (exact same N(mu, L L^T) family)
+  # Invertible diagonal Gauss-Newton / Fisher preconditioning (exact same N(mu, L L^T) family)
   theta_map_num <- pmap$theta_init
   torch::with_no_grad({
     theta_map_t <- torch::torch_tensor(theta_map_num, dtype = torch::torch_float32(), device = device)
     f0 <- forward_symbolic_mpm_functional(LBBNN, x_t, theta_map_t, pmap)$view(c(1L, n_obs, q_out))
-    sse0 <- torch::torch_clamp(torch::torch_sum((f0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
-    tau0_num <- n_obs / as.numeric(sse0$cpu())
+    if (isTRUE(is_bin)) {
+      p0_num <- pmin(pmax(as.numeric(f0$squeeze()$cpu()), 1e-4), 1.0 - 1e-4)
+      w_fish_inv <- 1.0 / pmax(p0_num * (1.0 - p0_num), 1e-4)
+    } else {
+      sse0 <- torch::torch_clamp(torch::torch_sum((f0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
+      tau0_num <- n_obs / as.numeric(sse0$cpu())
+    }
 
     deltas <- 1e-3 * pmax(1.0, abs(theta_map_num))
     pert_mat <- matrix(theta_map_num, nrow = 2L * k_free, ncol = k_free, byrow = TRUE)
@@ -4410,8 +4587,13 @@ post_train_fullcov_vi <- function(LBBNN,
     h_diag <- numeric(k_free)
     for (j in seq_len(k_free)) {
       df_j <- (f_pert$narrow(1L, 2L * j - 1L, 1L) - f_pert$narrow(1L, 2L * j, 1L)) / (2.0 * deltas[j])
-      j_sq_r <- as.numeric(torch::torch_sum(df_j^2, dim = 2L)$squeeze(1L)$cpu())
-      h_diag[j] <- sum(tau0_num * j_sq_r) + 1.0 / prior_var
+      if (isTRUE(is_bin)) {
+        df_num <- as.numeric(df_j$squeeze()$cpu())
+        h_diag[j] <- sum((df_num^2) * w_fish_inv) + 1.0 / prior_var
+      } else {
+        j_sq_r <- as.numeric(torch::torch_sum(df_j^2, dim = 2L)$squeeze(1L)$cpu())
+        h_diag[j] <- sum(tau0_num * j_sq_r) + 1.0 / prior_var
+      }
       if (!is.finite(h_diag[j]) || h_diag[j] <= 0.0) h_diag[j] <- 1.0 / prior_var
     }
     d_scale <- pmin(pmax(1.0 / sqrt(h_diag), 1e-5), 1.0)
@@ -4468,10 +4650,6 @@ post_train_fullcov_vi <- function(LBBNN,
     theta_s <- ql$mu$unsqueeze(1L) + torch::torch_matmul(xi, ql$L$t())
 
     preds <- forward_symbolic_mpm_functional(LBBNN, x_t, theta_s, pmap)
-    sse_hat <- torch::torch_mean(torch::torch_sum((preds - y_t)^2, dim = 2L), dim = 1L)
-    sse_det <- torch::torch_clamp(sse_hat$detach(), min = sse_floor)
-    tau_r_t <- n_obs / sse_det
-
     kl_q <- 0.5 * (
       (torch::torch_sum(ql$L^2) + torch::torch_sum(ql$mu^2)) / prior_var -
         k_free +
@@ -4479,8 +4657,19 @@ post_train_fullcov_vi <- function(LBBNN,
         2.0 * torch::torch_sum(torch::torch_log(ql$L_diag))
     )
 
-    loss <- 0.5 * torch::torch_sum(tau_r_t * sse_hat) + kl_q
-    elbo_val <- as.numeric((-0.5 * torch::torch_sum(n_obs * torch::torch_log(2.0 * pi * sse_det / n_obs) + n_obs) - kl_q$detach())$cpu())
+    if (isTRUE(is_bin)) {
+      p_s <- torch::torch_clamp(preds, min = 1e-6, max = 1.0 - 1e-6)
+      bce_per_draw <- torch::torch_sum(-y_t * torch::torch_log(p_s) - (1.0 - y_t) * torch::torch_log(1.0 - p_s), dim = 2L)
+      nll_hat <- torch::torch_mean(bce_per_draw)
+      loss <- nll_hat + kl_q
+      elbo_val <- as.numeric((-nll_hat$detach() - kl_q$detach())$cpu())
+    } else {
+      sse_hat <- torch::torch_mean(torch::torch_sum((preds - y_t)^2, dim = 2L), dim = 1L)
+      sse_det <- torch::torch_clamp(sse_hat$detach(), min = sse_floor)
+      tau_r_t <- n_obs / sse_det
+      loss <- 0.5 * torch::torch_sum(tau_r_t * sse_hat) + kl_q
+      elbo_val <- as.numeric((-0.5 * torch::torch_sum(n_obs * torch::torch_log(2.0 * pi * sse_det / n_obs) + n_obs) - kl_q$detach())$cpu())
+    }
 
     if (is.finite(as.numeric(loss$detach()$cpu())) && is.finite(elbo_val)) {
       elbo_history[st] <- elbo_val
@@ -4512,20 +4701,25 @@ post_train_fullcov_vi <- function(LBBNN,
   best_Sigma_num <- best_L_num %*% t(best_L_num)
   best_Sigma_num <- 0.5 * (best_Sigma_num + t(best_Sigma_num))
 
-  # Final exact CAVI noise posterior refresh
-  n_half_final <- max(32L, n_half)
-  torch::with_no_grad({
-    mu_fin_t <- torch::torch_tensor(best_mu_num, dtype = torch::torch_float32(), device = device)
-    L_fin_t <- torch::torch_tensor(best_L_num, dtype = torch::torch_float32(), device = device)
-    xi_h <- torch::torch_randn(c(n_half_final, k_free), dtype = torch::torch_float32(), device = device)
-    xi_f <- torch::torch_cat(list(xi_h, -xi_h), dim = 1L)
-    theta_f <- mu_fin_t$unsqueeze(1L) + torch::torch_matmul(xi_f, L_fin_t$t())
-    preds_f <- forward_symbolic_mpm_functional(LBBNN, x_t, theta_f, pmap)
-    sse_f <- torch::torch_mean(torch::torch_sum((preds_f - y_t)^2, dim = 2L), dim = 1L)
-    sse_f_clamped <- torch::torch_clamp(sse_f, min = sse_floor)
-    invgamma_b <- 0.5 * as.numeric(sse_f_clamped$cpu())
-  })
-  invgamma_a <- rep(0.5 * n_obs, q_out)
+  # Final exact CAVI noise posterior refresh (regression only)
+  if (isTRUE(is_bin)) {
+    invgamma_a <- rep(NA_real_, q_out)
+    invgamma_b <- rep(NA_real_, q_out)
+  } else {
+    n_half_final <- max(32L, n_half)
+    torch::with_no_grad({
+      mu_fin_t <- torch::torch_tensor(best_mu_num, dtype = torch::torch_float32(), device = device)
+      L_fin_t <- torch::torch_tensor(best_L_num, dtype = torch::torch_float32(), device = device)
+      xi_h <- torch::torch_randn(c(n_half_final, k_free), dtype = torch::torch_float32(), device = device)
+      xi_f <- torch::torch_cat(list(xi_h, -xi_h), dim = 1L)
+      theta_f <- mu_fin_t$unsqueeze(1L) + torch::torch_matmul(xi_f, L_fin_t$t())
+      preds_f <- forward_symbolic_mpm_functional(LBBNN, x_t, theta_f, pmap)
+      sse_f <- torch::torch_mean(torch::torch_sum((preds_f - y_t)^2, dim = 2L), dim = 1L)
+      sse_f_clamped <- torch::torch_clamp(sse_f, min = sse_floor)
+      invgamma_b <- 0.5 * as.numeric(sse_f_clamped$cpu())
+    })
+    invgamma_a <- rep(0.5 * n_obs, q_out)
+  }
 
   post <- list(
     method = method_lbl,
@@ -4609,14 +4803,20 @@ post_train_conditional_posterior <- function(LBBNN,
   theta_map_num <- pmap$theta_init
 
   if (identical(method, "none")) {
-    torch::with_no_grad({
-      th_t <- if (k_free > 0L) torch::torch_tensor(theta_map_num, dtype = torch::torch_float32(), device = device) else NULL
-      preds_0 <- forward_symbolic_mpm_functional(LBBNN, x_t, th_t, pmap)$view(c(1L, n_obs, q_out))
-      sse_0 <- torch::torch_clamp(torch::torch_sum((preds_0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
-      sse_num <- as.numeric(sse_0$cpu())
-    })
-    ig_a <- rep(0.5 * n_obs, q_out)
-    ig_b <- 0.5 * sse_num
+    is_bin_cp <- identical(LBBNN$problem_type, "binary classification")
+    if (isTRUE(is_bin_cp)) {
+      ig_a <- rep(NA_real_, q_out)
+      ig_b <- rep(NA_real_, q_out)
+    } else {
+      torch::with_no_grad({
+        th_t <- if (k_free > 0L) torch::torch_tensor(theta_map_num, dtype = torch::torch_float32(), device = device) else NULL
+        preds_0 <- forward_symbolic_mpm_functional(LBBNN, x_t, th_t, pmap)$view(c(1L, n_obs, q_out))
+        sse_0 <- torch::torch_clamp(torch::torch_sum((preds_0 - y_t)^2, dim = 2L)$squeeze(1L), min = sse_floor)
+        sse_num <- as.numeric(sse_0$cpu())
+      })
+      ig_a <- rep(0.5 * n_obs, q_out)
+      ig_b <- 0.5 * sse_num
+    }
     sample_none <- function(n_draws = 2000L) {
       n_draws <- as.integer(n_draws)
       th <- if (k_free == 0L) {
@@ -4624,9 +4824,13 @@ post_train_conditional_posterior <- function(LBBNN,
       } else {
         matrix(theta_map_num, nrow = n_draws, ncol = k_free, byrow = TRUE)
       }
-      sig2 <- matrix(0.0, nrow = n_draws, ncol = q_out)
-      for (r in seq_len(q_out)) {
-        sig2[, r] <- 1.0 / pmax(stats::rgamma(n_draws, shape = ig_a[r], rate = ig_b[r]), 1e-24)
+      if (isTRUE(is_bin_cp)) {
+        sig2 <- matrix(NA_real_, nrow = n_draws, ncol = q_out)
+      } else {
+        sig2 <- matrix(0.0, nrow = n_draws, ncol = q_out)
+        for (r in seq_len(q_out)) {
+          sig2[, r] <- 1.0 / pmax(stats::rgamma(n_draws, shape = ig_a[r], rate = ig_b[r]), 1e-24)
+        }
       }
       list(theta = th, sigma2 = sig2)
     }

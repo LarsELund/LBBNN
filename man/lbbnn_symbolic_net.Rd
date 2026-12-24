@@ -21,7 +21,8 @@ lbbnn_symbolic_net(
   sigma_logic = 0.28,
   tau_logic = 5,
   logic_mode = "product_tnorm",
-  use_concrete = TRUE
+  use_concrete = FALSE,
+  rho_init = -3.5
 )
 }
 \arguments{
@@ -47,7 +48,7 @@ of the inclusion parameters.}
 \item{activations}{Optional list of per-hidden-layer symbolic activation
 specifications (character vectors or named lists of operator counts). When
 \code{NULL} (default), standard \code{lbbnn_linear} layers and \code{custom_act}
-(or LeakyReLU) are used with 100\\% backward compatibility.}
+(or LeakyReLU) are used with 100 percent backward compatibility.}
 
 \item{input_skip}{logical, whether to include input_skip.}
 
@@ -75,10 +76,14 @@ prior for \code{logic_and}/\code{logic_or} neurons when \code{activations} is us
 \item{logic_mode}{Character, \code{"product_tnorm"} or \code{"lukasiewicz"}.}
 
 \item{use_concrete}{Logical, whether symbolic layers use Concrete gate relaxation.}
+
+\item{rho_init}{Numeric scalar initial mean for \code{weight_rho} and \code{bias_rho}
+in symbolic networks (default \code{-2.0}).}
 }
 \description{
 Convenience constructor wrapping \code{\link{lbbnn_net}} with heterogeneous
 symbolic operator banks (\code{activations}), Input-Skip connections enabled by
-default, Concrete gate relaxations, and multi-output support
-\eqn{\bm{y}_i \in \mathbb{R}^q} (\code{sizes[length(sizes)] = q >= 1}).
+default, pure Local Reparameterization Trick (LRT) variational inference on
+continuous layers (\code{use_concrete = FALSE}, \code{rho_init = -3.5}), and
+multi-output support \eqn{\bm{y}_i \in \mathbb{R}^q} (\code{sizes[length(sizes)] = q >= 1}).
 }

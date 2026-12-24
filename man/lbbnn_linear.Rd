@@ -16,7 +16,10 @@ lbbnn_linear(
   device = "cpu",
   bias_inclusion_prob = FALSE,
   conv_net = FALSE,
-  use_concrete = FALSE
+  use_concrete = FALSE,
+  blocked_cols = integer(0),
+  rho_init = NULL,
+  w_init_scale = NULL
 )
 }
 \arguments{
@@ -50,6 +53,15 @@ should be as associated with inclusion probabilities.}
 
 \item{use_concrete}{logical, whether to use direct weight reparameterization
 with Concrete relaxed gates instead of LRT during training (default \code{FALSE}).}
+
+\item{blocked_cols}{integer vector of input column indices whose incoming
+weights and inclusion logits are masked to zero (default \code{integer(0)}).}
+
+\item{rho_init}{optional numeric scalar initial mean for \code{weight_rho}
+and \code{bias_rho} (default \code{NULL}).}
+
+\item{w_init_scale}{optional numeric scalar scale for uniform weight mean
+initialization (default \code{NULL}).}
 }
 \value{
 A \code{torch::nn_module} object,

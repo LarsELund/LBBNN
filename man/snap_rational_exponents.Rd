@@ -10,6 +10,8 @@ snap_rational_exponents(
   val_full,
   snap_tol = 0.08,
   delta_bic_cutoff = 2,
+  eval_debias_loss = NULL,
+  allow_zero_snap = TRUE,
   verbose = FALSE
 )
 }

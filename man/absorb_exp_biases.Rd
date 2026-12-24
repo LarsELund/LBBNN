@@ -2,11 +2,11 @@
 % Please edit documentation in R/train_symbolic_lbbnn.R
 \name{absorb_exp_biases}
 \alias{absorb_exp_biases}
-\title{Absorb Final-Layer Exponential Biases Into Readout Weights}
+\title{Absorb Hidden-Layer Exponential Biases Into Downstream Weights}
 \usage{
 absorb_exp_biases(LBBNN)
 }
 \description{
-Absorb Final-Layer Exponential Biases Into Readout Weights
+Absorb Hidden-Layer Exponential Biases Into Downstream Weights
 }
 \keyword{internal}

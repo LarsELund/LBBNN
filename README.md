@@ -1,230 +1,287 @@
+# Symbolic-LBBNN (`LBBNN`, branch `feature/symbolic-bgnlm-lbbnn`)
 
-<!-- README.md is generated from README.Rmd. Please edit that file -->
+**Neuro-Symbolic Input-Skip Latent Binary Bayesian Neural Networks** implemented in R using `torch` (LibTorch backend).
 
-# LBBNN
+This branch extends the `LBBNN` R package (standard input-skip Latent Binary Bayesian Neural Networks from Skaaret-Lund et al., 2024 and Høyheim et al., 2025) with **Symbolic-LBBNN**, a differentiable Bayesian framework for discovering explicit algebraic equations, fractional power laws, nonlinear regression functions, and multivariate dynamical systems with calibrated predictive uncertainty directly from noisy data.
 
-<!-- badges: start -->
+Standard `lbbnn_net` models remain fully backward compatible.
 
-[![](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![](https://img.shields.io/github/last-commit/LarsELund/LBBNN.svg)](https://github.com/LarsELund/LBBNN/commits/main)
-[![](https://img.shields.io/github/languages/code-size/LarsELund/LBBNN.svg)](https://github.com/LarsELund/LBBNN)
-[![R-CMD-check](https://github.com/LarsELund/LBBNN/workflows/R-CMD-check/badge.svg)](https://github.com/LarsELund/LBBNN/actions)
-[![License:
-MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+---
 
-<!-- badges: end -->
+## What This Repository Is For
 
-The package implements LBBNN (Latent Binary Bayesian Neural Networks)
-(<https://openreview.net/pdf?id=d6kqUKzG3V>) in R using the LibTorch
-backend via the Torch package. Currently, standard LBBNNs are
-implemented, using the local reparametrization tricks and optionally
-normalizing flows. In addition, the input-skip architecture is also
-implemented. <https://arxiv.org/abs/2503.10496>).
+- **R Package (`LBBNN` v0.1.5):** Provides both standard input-skip LBBNNs (`lbbnn_net`, `train_lbbnn`) and neuro-symbolic LBBNNs (`lbbnn_symbolic_net`, `train_symbolic_lbbnn`, `fit_symbolic_lbbnn_multistart`, `extract_symbolic_mpm`, `post_train_conditional_posterior`).
+- **Bundled Datasets (`data/`):** Includes all 12 benchmark datasets—the 4 primary symbolic discovery benchmarks (Synthetic Kepler, Open Exoplanet Catalogue, Friedman #1, and 3D Rössler–Lorenz SINDy) and all 8 UCI regression and binary classification datasets.
+- **Machine-Checked Formal Proofs (`inst/lean/`):** Lean 4 formalization (`crisp_theory_proofs.lean`) verifying the modular algebraic and asymptotic lemmas underlying the PAC-Bayes oracle inequality and Laplace-score selection consistency results.
+- **Reproducible Experiment Suite (`tests_current/`):** Self-contained R and Python scripts to reproduce the primary 4×100-seed benchmarks, 8 comparator baselines, matched 10-seed CRISP ablation, 2,000-run 5-backend conditional posterior comparison, 720-run UCI benchmark suite, hierarchical GLMM analyses, tables, and monochrome figures.
+- **Aggregated Result Artifacts (`results_*/`):** Summary CSVs, GLMM contrast tables, and reports from the benchmark suites (large raw model checkpoints and caches are git-ignored).
+
+---
+
+## Methodology: The Five-Step CRISP Pipeline
+
+`Symbolic-LBBNN` embeds a heterogeneous bank of domain-safe symbolic primitives (`id`, `square`, `cube`, `sqrt`, `inv`, `log`, `exp`, `clog`, trigonometric and product/interaction pathways) inside an input-skip LBBNN governed by complexity-penalized spike-and-slab inclusion priors. Continuous `clog -> exp` pathways generalize fractional polynomials smoothly in exponent space.
+
+Inference follows the five-step **CRISP** pipeline:
+
+1. **C — Candidate search:** Variational spike-and-slab structural learning with pure Local Reparameterization Trick (`use_concrete = FALSE`, `rho_init = -3.5`), immediate linear KL warmup (`burnin_frac = 0.0`, `kl_warmup_frac = 0.30`), decoupled Adam logit preconditioning (`lambda_lr_mult = 2.5`), and active-path Median Probability Model (MPM) extraction ($\to \mathcal{M}_{\text{MPM}}$).
+2. **R — Refit:** Fixed-mask MAP weight debiasing on $\mathcal{M}_{\text{MPM}}$ under the shared slab prior $\mathcal{N}(0, \sigma_w^2 \mathbf{I})$ ($\sigma_w = 5.0$).
+3. **I — Iterative pruning:** Top-down Laplace marginal-likelihood edge and bias deletion strictly nested within $\mathcal{M}_{\text{MPM}}$.
+4. **S — Snapping (optional):** Bottom-up conditional MAP rational snapping to irreducible Farey rationals $\mathcal{Q}_{6,3}$ (encompassing the classical fractional polynomial power grid $\{-2, -1, -1/2, 1/2, 1, 2, 3\}$ as well as physical exponents such as $1/3$ and $2/3$) and rational $\pi$-multiples ($\to \mathcal{M}^* \subseteq \mathcal{M}_{\text{MPM}}$).
+5. **P — Posterior inference:** Modular conditional posterior post-training over the remaining unlocked free parameters $\boldsymbol{\theta}_{\mathcal{M}^*}$ via `post_train_conditional_posterior()`, supporting five backends under the same prior ($\sigma_w = 5.0$ and Jeffreys noise prior):
+   - `fullcov_vi` *(default)*: Full-covariance Cholesky Gaussian VI with exact CAVI noise-variance updates.
+   - `meanfield_vi`: Diagonal mean-field Gaussian VI with exact CAVI noise-variance updates.
+   - `full_laplace`: Full-subnetwork autograd Hessian Laplace approximation.
+   - `mnf`: Joint RealNVP normalizing flow with exact CAVI noise-variance updates.
+   - `readout_laplace`: Last-layer fixed-feature Student-$t$ readout approximation.
+
+---
 
 ## Installation
 
-You can install the development version of LBBNN from
-[GitHub](https://github.com/LarsELund/LBBNN) with:
+Install directly from this branch on GitHub:
 
-``` r
-# install.packages("pak")
-pak::pak("LarsELund/LBBNN")
+```r
+# install.packages("remotes")
+remotes::install_github("LarsELund/LBBNN", ref = "feature/symbolic-bgnlm-lbbnn")
+
+# Install LibTorch backend binaries on first use
+torch::install_torch()
 ```
 
-## Example
+Or install locally from a cloned copy of the repository:
 
-This example demonstrates how to implement a simple feed forward LBBNN
-on a small dataset containing morphological features of two types of
-raisins. The raisin dataset is included in the package.
+```r
+devtools::install()
+```
 
-The get_dataloaders() function takes a data.frame object, and transforms
-it to a tensor_dataset, which can be used in a torch_dataloader object.
-This enables automatic mini-batching and parallel data loading.
+*(Note: Optional baseline runners in `tests_current/` require Python with `PySR` / `pyoperon`, and GLMM analysis scripts require `glmmTMB`.)*
 
-The arguments define the proportion of data to be used for training vs
-validation in addition to the batch sizes for the respective
-dataloaders.
+---
 
-``` r
+## Quick Start
+
+### 1. Symbolic-LBBNN (CRISP Pipeline)
+
+```r
 library(LBBNN)
-loaders <- get_dataloaders(raisin_dataset, train_proportion = 0.8, 
-                           train_batch_size = 720, test_batch_size = 180)
-train_loader <- loaders$train_loader
-test_loader <- loaders$test_loader
+library(torch)
+
+# Load the bundled Synthetic Kepler benchmark (seed 1)
+data("kepler_synthetic")
+tr <- kepler_synthetic[kepler_synthetic$split == "train", ]
+te <- kepler_synthetic[kepler_synthetic$split == "test", ]
+
+x_cols <- c("M_star", "T_period", paste0("x", 3:10))
+x_tr <- torch_tensor(as.matrix(tr[, x_cols]), dtype = torch_float())
+y_tr <- torch_tensor(matrix(tr$a, ncol = 1), dtype = torch_float())
+train_dl <- dataloader(tensor_dataset(x_tr, y_tr), batch_size = nrow(tr), shuffle = FALSE)
+
+# Define heterogeneous symbolic operator bank and shared complexity priors
+p <- length(x_cols)
+activations <- list(
+  list(clog = p, id = 4L, sin = 2L),
+  list(exp = 6L, id = 4L, square = 2L)
+)
+sizes <- c(p, 16L, 12L, 1L)
+priors <- compute_symbolic_priors(sizes = sizes, layer_activations_list = activations)
+
+model_factory <- function() {
+  lbbnn_symbolic_net(
+    problem_type = "regression",
+    sizes = sizes,
+    prior = priors,
+    std = rep(5.0, length(sizes) - 1L),
+    inclusion_inits = matrix(c(-2.0, 2.0), nrow = 2, ncol = length(sizes) - 1L),
+    activations = activations,
+    input_skip = TRUE,
+    use_concrete = FALSE,
+    rho_init = -3.5,
+    device = "cpu"
+  )
+}
+
+# Run multi-start CRISP inference (Steps C -> R -> I -> S -> P)
+fit <- fit_symbolic_lbbnn_multistart(
+  model_factory = model_factory,
+  epochs = 600L,
+  lr = 0.02,
+  train_dl = train_dl,
+  n_restarts = 3L,
+  seed = 1L,
+  post_mode = "unified_laplace_prune",
+  post_uq_method = "fullcov_vi",
+  snap_rationals = TRUE,
+  prior_sd_post = 5.0,
+  var_mode = "jeffreys_profile",
+  burnin_frac = 0.0,
+  kl_warmup_frac = 0.30,
+  lambda_lr_mult = 2.5
+)
+
+# Extract discovered closed-form expression
+sym <- extract_symbolic_mpm(fit$model, var_names = x_cols, digits = 3, simplify = TRUE)
+sym$equations
+
+# Optionally swap the Step P conditional posterior backend on the same frozen graph
+uq_mf <- post_train_conditional_posterior(
+  fit$model,
+  train_dl = train_dl,
+  method = "meanfield_vi",
+  prior_sd = 5.0
+)
 ```
 
-Important hyperparameters include the size of the network, priors, and
-initializations. When defining an ‘lbbnn_net’ object, the sizes argument
-is a vector of integers, where the first entry represents the number of
-features (7 in this case), the subsequent entries are the widths of the
-hidden layers, and the last entry the number of outputs.
+### 2. Standard Input-Skip LBBNN (Backward Compatible)
 
-The prior argument defines the inclusion priors for each layer, whereas
-std refers to the standard deviation of the weight priors.
-inclusion_inits refers to the initialization of the variationa
-linclusion parameters. It controls the initial density of the network.
+```r
+library(LBBNN)
 
-``` r
-problem <- 'binary classification'
-sizes <- c(7, 5, 5, 1) 
-inclusion_priors <-c(0.5, 0.5, 0.5) 
-stds <- c(1, 1, 1) 
-inclusion_inits <- matrix(rep(c(-10, 15), 3),nrow = 2, ncol = 3)
-device <- 'cpu' #can also be mps or gpu.
-```
+loaders <- get_dataloaders(
+  raisin_dataset,
+  train_proportion = 0.8,
+  train_batch_size = 720,
+  test_batch_size = 180
+)
 
-Below we define the model. We use the input_skip architecture in this
-case, but not normalizing flows.
-
-``` r
 torch::torch_manual_seed(0)
-model_input_skip <- lbbnn_net(problem_type = problem,sizes = sizes,prior = inclusion_priors,
-                      inclusion_inits = inclusion_inits,input_skip = TRUE,std = stds,
-                   flow = FALSE,device = device)
+model <- lbbnn_net(
+  problem_type = "binary classification",
+  sizes = c(7, 5, 5, 1),
+  prior = c(0.5, 0.5, 0.5),
+  inclusion_inits = matrix(rep(c(-10, 15), 3), nrow = 2, ncol = 3),
+  input_skip = TRUE,
+  std = c(1, 1, 1),
+  flow = FALSE,
+  device = "cpu"
+)
+
+train_lbbnn(epochs = 800, LBBNN = model, lr = 0.01, train_dl = loaders$train_loader, device = "cpu")
+validate_lbbnn(LBBNN = model, num_samples = 100, test_dl = loaders$test_loader, device = "cpu")
+summary(model)
+plot(model, type = "global")
 ```
 
-The function lbbnn_train is used to train the model. In this case, for
-800 epochs with a learning rate of 0.01. During training, the loss and
-accuracy can be displayed at each epoch.
+---
 
-``` r
-results_input_skip <- suppressMessages(train_lbbnn(epochs = 800,LBBNN = model_input_skip, lr = 0.01,train_dl = train_loader,device = device))
-#save the model 
-#torch::torch_save(model_input_skip$state_dict(), 
-#paste(getwd(),'/R/saved_models/README_input_skip_example_model.pth',sep = ''))
+## Repository Structure
+
+```text
+.
+├── DESCRIPTION, NAMESPACE, NEWS.md      # R package metadata and exports
+├── R/                                   # Package source (18 files)
+│   ├── LBBNN_Model.R                    # lbbnn_net & lbbnn_symbolic_net modules
+│   ├── lbbnn_symbolic_linear.R          # Symbolic LBBNN layer (pure-LRT & Concrete modes)
+│   ├── activations_symbolic.R           # Domain-safe symbolic primitives & clog/exp pathways
+│   ├── priors_complexity.R              # Complexity-penalized inclusion priors
+│   ├── train_symbolic_lbbnn.R           # CRISP pipeline (Steps C-R-I-S-P) & post-training dispatchers
+│   ├── symbolic_extract.R               # Active-path MPM & closed-form LaTeX/text extraction
+│   ├── Layers.R, FLOW.R, RNVP.R         # Standard LBBNN & normalizing-flow layers
+│   ├── Train_validate.R, dataloader.R   # Standard LBBNN training/validation & dataloaders
+│   ├── local_explanations.R             # Intrinsic local gradient explanations
+│   ├── plotting_graphs.R                # Global/local explanation plots
+│   ├── custom_activation_functions.R    # Custom activation helpers
+│   ├── overwrite_functions.R            # S3 methods (print, summary, plot, predict, coef, residuals)
+│   ├── utils_torch.R                    # Torch device and helper utilities
+│   ├── data.R                           # Documentation for all 12 bundled datasets
+│   └── LBBNN-package.R                  # Package-level documentation
+├── data/                                # 12 bundled benchmark datasets (.rda)
+├── data-raw/                            # Scripts used to construct bundled .rda datasets
+├── inst/lean/
+│   └── crisp_theory_proofs.lean         # Machine-checked Lean 4 formal proofs
+├── man/                                 # Generated roxygen2 documentation
+├── tests/testthat/                      # Unit tests (standard & symbolic LBBNN + MPM nesting)
+├── tests_current/                       # 21 reproducible experiment, GLMM, table & figure scripts
+├── vignettes/                           # Package tutorial vignette
+├── results_fullcov_vi_final_100seeds/   # Primary 4x100-seed CRISP results, ablation & GLMM tables
+├── results_baselines/                   # 8-baseline comparator summaries and GLMM tables
+├── results_stage2b_uq_100seeds/         # 2,000-run 5-backend Step P posterior comparison CSVs
+└── results_uci/                         # 720-run 8-dataset x 10-fold UCI suite summaries
 ```
 
-Below, validate_lbbnn is used to test the model on unseen data. We
-provide the test_loader containing the data set aside during training.
+### Bundled Datasets (`data/`)
 
-``` r
-validate_lbbnn(LBBNN = model_input_skip,num_samples = 100,test_dl = test_loader,device)
-#> $accuracy_full_model
-#> [1] 0.8666667
-#> 
-#> $accuracy_sparse
-#> [1] 0.8555555
-#> 
-#> $density
-#> [1] 0.1214953
-#> 
-#> $density_active_path
-#> [1] 0.09345794
-#validate_lbbnn(LBBNN = model_flows,num_samples = 1000,test_dl = test_loader,device)
+| Dataset Object | File | Task | Rows | Columns | Description |
+| :--- | :--- | :--- | ---: | ---: | :--- |
+| `kepler_synthetic` | `kepler_synthetic.rda` | Regression | 600 | 13 | Synthetic Kepler's Third Law ($a = M_*^{1/3}T^{2/3} + \varepsilon$, seed 1) |
+| `exoplanet` | `exoplanet.rda` | Regression | 939 | 10 | Open Exoplanet Catalogue observational orbital data |
+| `friedman1_synthetic` | `friedman1_synthetic.rda` | Regression | 800 | 13 | Friedman #1 nonlinear regression (seed 1) |
+| `sindy3d_synthetic` | `sindy3d_synthetic.rda` | 3-output ODE | 750 | 13 | 3D Rössler–Lorenz SINDy dynamical system (seed 1) |
+| `abalone_dataset` | `abalone_dataset.rda` | Regression | 4,177 | 10 | UCI Abalone shell rings prediction |
+| `concrete_dataset` | `concrete_dataset.rda` | Regression | 1,030 | 9 | UCI Concrete compressive strength |
+| `airfoil_dataset` | `airfoil_dataset.rda` | Regression | 1,503 | 6 | NASA/UCI Airfoil self-noise |
+| `energy_dataset` | `energy_dataset.rda` | Regression | 768 | 9 | UCI Energy efficiency (heating load) |
+| `breast_cancer_dataset` | `breast_cancer_dataset.rda` | Binary class. | 569 | 31 | UCI Wisconsin Diagnostic Breast Cancer |
+| `pima_diabetes_dataset` | `pima_diabetes_dataset.rda` | Binary class. | 768 | 9 | Pima Indians Diabetes (OpenML 37 / UCI) |
+| `raisin_dataset` | `Raisin_Dataset.rda` | Binary class. | 900 | 8 | UCI Turkish Raisin grain varieties |
+| `gallstone_dataset` | `Gallstone_Dataset.rda` | Binary class. | 319 | 38 | UCI Gallstone clinical/bioimpedance classification |
+
+---
+
+## Reproducing Experiments & Formal Proofs
+
+All commands below are run from the repository root. See [`tests_current/README.md`](tests_current/README.md) for script-by-script details.
+
+### Unit Tests
+
+```r
+devtools::test()
 ```
 
-The package provides utilities for both global and local explanations.
-Global explanations describe how the models behaves overall across the
-entire dataset. The function plot, with argument type = ‘global’
-visualizes the structure of the network, when only weights within active
-paths are included, where an active path is a path from an input, to the
-output, either directly or through one or more hidden neurons.
+### Primary 4×100-Seed Symbolic Benchmarks & Baselines
 
-``` r
-plot(model_input_skip,type = 'global',vertex_size = 13,edge_width = 0.6,label_size = 0.6)
+```bash
+Rscript tests_current/run_fullcov_vi_final_100seeds.R
+Rscript tests_current/run_baselines_cli.R
+Rscript tests_current/summarize_option_a_final_100seeds.R
+Rscript tests_current/build_continuous_paper_tables.R
 ```
 
-<img src="man/figures/README-unnamed-chunk-6-1.png" width="100%" />
+### Matched 10-Seed CRISP (Steps C–S) Ablation
 
-We see that only 4 of the 7 input variables are included..
-
-The summary function provides further detail into inclusion
-probabilities from different layers.
-
-``` r
-summary(model_input_skip)
-#> Summary of lbbnn_net object:
-#> -----------------------------------
-#> Shows the number of times each variable was included from each layer
-#> -----------------------------------
-#> Then the average inclusion probability for each input from each layer
-#> -----------------------------------
-#> The final column shows the average inclusion probability across all layers
-#> -----------------------------------
-#>    L0 L1 L2    a0    a1    a2 a_avg
-#> x0  0  0  0 0.136 0.077 0.035 0.100
-#> x1  0  0  0 0.325 0.064 0.149 0.190
-#> x2  0  1  0 0.076 0.336 0.080 0.194
-#> x3  1  0  1 0.425 0.267 0.999 0.406
-#> x4  1  1  0 0.327 0.352 0.058 0.314
-#> x5  0  1  0 0.140 0.280 0.230 0.212
-#> x6  0  0  1 0.058 0.256 0.988 0.232
-#> The model took 10.687 seconds to train, using cpu
+```bash
+Rscript tests_current/run_option_a_matched_ablation_10seeds.R
 ```
 
-Local explanations aim to explain a model’s prediction for a specific
-observation by quantifying how each input feature influences that
-prediction. Below we show one example. Unlike other methods like SHAP
-and LIME, our local explanations are intrinsic, and we also get
-uncertainty around the explanations.
+### Five-Backend Step P Posterior Comparison (2,000 Paired Runs)
 
-``` r
-x <- train_loader$dataset$tensors[[1]] #grab the dataset
-ind <- 42
-data <- x[ind,] #plot this specific data-point
-plot(model_input_skip,type = 'local',data = data,num_samples = 100)
+```bash
+Rscript tests_current/cache_stage2a_models_100seeds.R
+Rscript tests_current/run_stage2b_all_backends_100seeds.R
+Rscript tests_current/analyze_stage2b_glmm.R
 ```
 
-<img src="man/figures/README-unnamed-chunk-8-1.png" width="100%" />
+### Eight-Dataset × 10-Fold UCI Suite (720 Runs)
 
-The residual function computes the residuals: y_true - y_predicted
-
-``` r
-residuals(model_input_skip)[1:10]
-#>  [1] -0.23637275  0.05227208 -0.04005997  0.13478029  0.20345378 -0.09961643
-#>  [7]  0.05248320  0.14917880 -0.07054520  0.06071264
+```bash
+Rscript tests_current/run_uci_suite.R
+Rscript tests_current/analyze_uci_glmm.R
 ```
 
-coef gives the local explanations average over multiple samples:
+*(Native symbolic regression wrappers `tests_current/run_native_sr.py`, `tests_current/run_native_pyoperon.py`, and `tests_current/run_uci_native_sr.py` can be invoked when Python `PySR` / `pyoperon` environments are configured.)*
 
-``` r
-coef(model_input_skip,dataset = train_loader,inds = c(2,3,4,5,6))
-#>         lower       mean      upper
-#> x0  0.0000000  0.0000000  0.0000000
-#> x1  0.0000000  0.0000000  0.0000000
-#> x2 -1.4081770 -1.0450520 -0.1182637
-#> x3 -3.0491267 -1.5438678 -0.5097757
-#> x4 -1.5836792 -0.5174002  0.8989937
-#> x5  0.0000000  0.3023412  0.5179587
-#> x6 -0.7162537 -0.6587479 -0.6052896
+### Verify Lean 4 Formal Proofs
+
+With Lean 4 and Mathlib installed:
+
+```bash
+lean inst/lean/crisp_theory_proofs.lean
 ```
 
-posterior predictions:
+All 12 theorem/lemma declarations compile with zero `sorry` placeholders and depend only on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
 
-``` r
-predictions <- predict(model_input_skip,mpm = TRUE,newdata = test_loader,draws = 100)
-dim(predictions) #shape is (draws,samples,classes)
-#> [1] 100 180   1
-```
+---
 
-Print the model:
+## Key Result Reports
 
-``` r
-print(model_input_skip)
-#> 
-#> ========================================
-#>           LBBNN Model Summary           
-#> ========================================
-#> 
-#> Module Overview:
-#>   - An `nn_module` containing 343 parameters.
-#> 
-#> ---------------- Submodules ----------------
-#>   - layers               : nn_module_list  # 305 parameters
-#>   - layers.0             : lbbnn_linear    # 115 parameters
-#>   - layers.1             : lbbnn_linear    # 190 parameters
-#>   - act                  : nn_leaky_relu   # 0 parameters
-#>   - out_layer            : lbbnn_linear    # 38 parameters
-#>   - out                  : nn_sigmoid      # 0 parameters
-#>   - loss_fn              : nn_bce_loss     # 0 parameters
-#> 
-#> Model Configuration:
-#>   - LBBNN with input-skip 
-#>   - Optimized using variational inference without normalizing flows 
-#> 
-#> Priors:
-#>   - Prior inclusion probabilities per layer:  0.5, 0.5, 0.5 
-#>   - Prior std dev for weights per layer:     1, 1, 1 
-#> 
-#> =================================================================
-```
+- Primary 4×100-seed CRISP benchmark report: [`results_fullcov_vi_final_100seeds/FINAL_REPORT.md`](results_fullcov_vi_final_100seeds/FINAL_REPORT.md)
+- Five-backend Step P posterior comparison: [`results_stage2b_uq_100seeds/STAGE2B_WINNER_REPORT.md`](results_stage2b_uq_100seeds/STAGE2B_WINNER_REPORT.md)
+- Eight-dataset UCI benchmark report: [`results_uci/UCI_BENCHMARK_REPORT.md`](results_uci/UCI_BENCHMARK_REPORT.md)
+
+---
+
+## References
+
+- Hubin, A., & Storvik, G. (2024). Variational inference for Bayesian neural networks with spike-and-slab priors. *Mathematics*, 12(6), 788. https://doi.org/10.3390/math12060788
+- Skaaret-Lund, L., Hubin, A., & Høyheim, E. (2024). Latent Binary Bayesian Neural Networks using the local reparametrization trick. https://openreview.net/pdf?id=d6kqUKzG3V
+- Høyheim, E., Skaaret-Lund, L., & Hubin, A. (2025). Explainable Bayesian Deep Learning through Input-skip Latent Binary Bayesian Neural Networks. https://doi.org/10.48550/arXiv.2503.10496
